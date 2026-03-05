@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>XR-ITMS 管理后台</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        .nav-link { cursor: pointer; }
+        .fade-enter-active, .fade-leave-active { transition: opacity 0.3s; }
+        .fade-enter-from, .fade-leave-to { opacity: 0; }
+    </style>
+</head>
+<body>
+    <div id="app" class="container-fluid">
+        <div class="row">
+            <div class="col-md-3 bg-dark text-white p-3">
+                <h2 class="mb-4">XR-ITMS</h2>
+                <ul class="nav flex-column">
+                    <li class="nav-item"><a class="nav-link" :class="{ 'text-white': currentPage !== 'dashboard', 'fw-bold': currentPage === 'dashboard' }" @click="currentPage = 'dashboard'">仪表盘</a></li>
+                    <li class="nav-item"><a class="nav-link" :class="{ 'text-white': currentPage !== 'devices', 'fw-bold': currentPage === 'devices' }" @click="currentPage = 'devices'">设备管理</a></li>
+                    <li class="nav-item"><a class="nav-link" :class="{ 'text-white': currentPage !== 'templates', 'fw-bold': currentPage === 'templates' }" @click="currentPage = 'templates'">参数模板管理</a></li>
+                    <li class="nav-item"><a class="nav-link" :class="{ 'text-white': currentPage !== 'tasks', 'fw-bold': currentPage === 'tasks' }" @click="currentPage = 'tasks'">批量任务管理</a></li>
+                    <li class="nav-item"><a class="nav-link" :class="{ 'text-white': currentPage !== 'logs', 'fw-bold': currentPage === 'logs' }" @click="currentPage = 'logs'">日志审计</a></li>
+                    <li class="nav-item mt-5"><a class="nav-link text-white" href="/admin/logout">退出登录</a></li>
+                </ul>
+            </div>
+            <div class="col-md-9 p-4">
+                <transition name="fade" mode="out-in">
+                    <div v-if="currentPage === 'dashboard'" key="dashboard">
+                        <h1>仪表盘</h1>
+                        <div class="mt-4">
+                            <div class="row">
+                                <div class="col-md-3">
+                                    <div class="card">
+                                        <div class="card-body">
+                                            <h5 class="card-title">设备总数</h5>
+                                            <p class="card-text display-4">{{ stats.total }}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-3">
+                                    <div class="card">
+                                        <div class="card-body">
+                                            <h5 class="card-title">在线设备</h5>
+                                            <p class="card-text display-4">{{ stats.online }}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-3">
+                                    <div class="card">
+                                        <div class="card-body">
+                                            <h5 class="card-title">已注册设备</h5>
+                                            <p class="card-text display-4">{{ stats.registered }}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div v-else-if="currentPage === 'devices'" key="devices">
+                        <h1>设备管理</h1>
+                        <div class="mt-4">
+                            <table class="table table-striped">
+                                <thead>
+                                    <tr>
+                                        <th>序列号</th>
+                                        <th>厂商</th>
+                                        <th>型号</th>
+                                        <th>运营商</th>
+                                        <th>数据模型</th>
+                                        <th>状态</th>
+                                        <th>最后上报时间</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="device in devices" :key="device.id">
+                                        <td>{{ device.serial_number }}</td>
+                                        <td>{{ device.manufacturer }}</td>
+                                        <td>{{ device.product_class }}</td>
+                                        <td>{{ device.isp_type }}</td>
+                                        <td>{{ device.data_model }}</td>
+                                        <td>
+                                            <span class="badge" :class="getStatusClass(device.status)">
+                                                {{ getStatusText(device.status) }}
+                                            </span>
+                                        </td>
+                                        <td>{{ device.last_inform_time }}</td>
+                                    </tr>
+                                    <tr v-if="devices.length === 0">
+                                        <td colspan="7" class="text-center">暂无设备数据</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div v-else-if="currentPage === 'templates'" key="templates">
+                        <h1>参数模板管理</h1>
+                        <div class="mt-4">
+                            <table class="table table-striped">
+                                <thead>
+                                    <tr>
+                                        <th>模板名称</th>
+                                        <th>运营商</th>
+                                        <th>数据模型</th>
+                                        <th>厂商</th>
+                                        <th>是否默认</th>
+                                        <th>描述</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="template in templates" :key="template.id">
+                                        <td>{{ template.template_name }}</td>
+                                        <td>{{ template.isp }}</td>
+                                        <td>{{ template.data_model }}</td>
+                                        <td>{{ template.manufacturer }}</td>
+                                        <td>
+                                            <span v-if="template.is_default" class="badge bg-primary">默认</span>
+                                        </td>
+                                        <td>{{ template.description }}</td>
+                                    </tr>
+                                    <tr v-if="templates.length === 0">
+                                        <td colspan="6" class="text-center">暂无模板数据</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div v-else-if="currentPage === 'tasks'" key="tasks">
+                        <h1>批量任务管理</h1>
+                        <div class="mt-4">
+                            <table class="table table-striped">
+                                <thead>
+                                    <tr>
+                                        <th>任务名称</th>
+                                        <th>任务类型</th>
+                                        <th>任务状态</th>
+                                        <th>成功数</th>
+                                        <th>失败数</th>
+                                        <th>创建时间</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="task in tasks" :key="task.id">
+                                        <td>{{ task.task_name }}</td>
+                                        <td><span class="badge" :class="getTaskTypeClass(task.task_type)">{{ getTaskTypeText(task.task_type) }}</span></td>
+                                        <td><span class="badge" :class="getTaskStatusClass(task.task_status)">{{ getTaskStatusText(task.task_status) }}</span></td>
+                                        <td>{{ task.success_count }}</td>
+                                        <td>{{ task.fail_count }}</td>
+                                        <td>{{ task.created_at }}</td>
+                                    </tr>
+                                    <tr v-if="tasks.length === 0">
+                                        <td colspan="6" class="text-center">暂无任务数据</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div v-else-if="currentPage === 'logs'" key="logs">
+                        <h1>日志审计</h1>
+                        <div class="mt-4">
+                            <table class="table table-striped">
+                                <thead>
+                                    <tr>
+                                        <th>设备序列号</th>
+                                        <th>日志类型</th>
+                                        <th>日志内容</th>
+                                        <th>记录时间</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr v-for="log in logs" :key="log.id">
+                                        <td>{{ log.serial_number }}</td>
+                                        <td><span class="badge" :class="getLogTypeClass(log.log_type)">{{ getLogTypeText(log.log_type) }}</span></td>
+                                        <td><small>{{ log.content.substring(0, 100) }}{{ log.content.length > 100 ? '...' : '' }}</small></td>
+                                        <td>{{ log.created_at }}</td>
+                                    </tr>
+                                    <tr v-if="logs.length === 0">
+                                        <td colspan="4" class="text-center">暂无日志数据</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </transition>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script>
+        const { createApp, ref, watch } = Vue;
+
+        createApp({
+            setup() {
+                const currentPage = ref('dashboard');
+                const stats = ref({ total: 0, online: 0, registered: 0 });
+                const devices = ref([]);
+                const templates = ref([]);
+                const tasks = ref([]);
+                const logs = ref([]);
+
+                const loadData = (action, dataRef) => {
+                    fetch('/admin/api?action=' + action)
+                        .then(response => response.json())
+                        .then(result => {
+                            if (result.code === 0) {
+                                dataRef.value = result.data;
+                            }
+                        });
+                };
+
+                const loadStats = () => loadData('stats', stats);
+                const loadDevices = () => loadData('devices', devices);
+                const loadTemplates = () => loadData('templates', templates);
+                const loadTasks = () => loadData('tasks', tasks);
+                const loadLogs = () => loadData('logs', logs);
+
+                watch(currentPage, (newPage) => {
+                    if (newPage === 'dashboard') loadStats();
+                    else if (newPage === 'devices') loadDevices();
+                    else if (newPage === 'templates') loadTemplates();
+                    else if (newPage === 'tasks') loadTasks();
+                    else if (newPage === 'logs') loadLogs();
+                }, { immediate: true });
+
+                const getStatusClass = (status) => {
+                    const classes = { 0: 'bg-secondary', 1: 'bg-success', 2: 'bg-primary' };
+                    return classes[status] || 'bg-secondary';
+                };
+
+                const getStatusText = (status) => {
+                    const texts = { 0: '离线', 1: '在线', 2: '已注册' };
+                    return texts[status] || '未知';
+                };
+
+                const getTaskTypeClass = (type) => {
+                    const classes = { reboot: 'bg-warning', set_password: 'bg-info', set_params: 'bg-primary', firmware_upgrade: 'bg-secondary' };
+                    return classes[type] || 'bg-secondary';
+                };
+
+                const getTaskTypeText = (type) => {
+                    const texts = { reboot: '重启', set_password: '修改密码', set_params: '设置参数', firmware_upgrade: '固件升级' };
+                    return texts[type] || type;
+                };
+
+                const getTaskStatusClass = (status) => {
+                    const classes = { pending: 'bg-secondary', processing: 'bg-primary', done: 'bg-success', failed: 'bg-danger' };
+                    return classes[status] || 'bg-secondary';
+                };
+
+                const getTaskStatusText = (status) => {
+                    const texts = { pending: '待执行', processing: '执行中', done: '已完成', failed: '失败' };
+                    return texts[status] || status;
+                };
+
+                const getLogTypeClass = (type) => {
+                    const classes = { inform: 'bg-primary', request: 'bg-info', response: 'bg-success', error: 'bg-danger' };
+                    return classes[type] || 'bg-secondary';
+                };
+
+                const getLogTypeText = (type) => {
+                    const texts = { inform: 'Inform', request: '请求', response: '响应', error: '错误' };
+                    return texts[type] || type;
+                };
+
+                return {
+                    currentPage,
+                    stats,
+                    devices,
+                    templates,
+                    tasks,
+                    logs,
+                    getStatusClass,
+                    getStatusText,
+                    getTaskTypeClass,
+                    getTaskTypeText,
+                    getTaskStatusClass,
+                    getTaskStatusText,
+                    getLogTypeClass,
+                    getLogTypeText
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
