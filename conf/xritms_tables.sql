@@ -51,10 +51,16 @@ CREATE TABLE IF NOT EXISTS `isp_parameter_templates` (
 
 -- 插入默认模板示例
 INSERT INTO `isp_parameter_templates` (`template_name`, `isp`, `data_model`, `manufacturer`, `is_default`, `register_nodes`, `super_password_node`, `description`) VALUES
-('电信通用模板', 'CTC', 'ALL', '*', 1, '{"InternetGatewayDevice.X_CT-COM_ITMS.Status":"0","InternetGatewayDevice.X_CT-COM_ITMS.RegisterResult":"1","Device.X_CT-COM_ITMS.Status":"0","Device.X_CT-COM_ITMS.RegisterResult":"1"}', 'InternetGatewayDevice.DeviceInfo.X_CT-COM_TeleComAccount.Password', '电信全品牌通用注册模板'),
-('联通通用模板', 'CU', 'ALL', '*', 1, '{"InternetGatewayDevice.X_CU-COM_UserInfo.Status":"1","InternetGatewayDevice.X_CU-COM_UserInfo.Result":"1","Device.X_CU-COM_UserInfo.Status":"1","Device.X_CU-COM_UserInfo.Result":"1"}', 'InternetGatewayDevice.DeviceInfo.X_CU-COM_SuperUser.Password', '联通全品牌通用注册模板'),
-('移动通用模板', 'CMCC', 'ALL', '*', 1, '{"InternetGatewayDevice.X_CMCC_Manager.ITMS_Register":"1","InternetGatewayDevice.X_CMCC_UserInfo.RegisterResult":"1","Device.X_CMCC_Manager.ITMS_RegisterStatus":"1","Device.X_CMCC_UserInfo.Result":"1"}', 'InternetGatewayDevice.DeviceInfo.X_CMCC_SuperUser.Password', '移动全品牌通用注册模板'),
-('华为电信专属模板', 'CTC', 'TR098', 'Huawei', 0, '{"InternetGatewayDevice.X_CT-COM_ITMS.Status":"0","InternetGatewayDevice.X_CT-COM_ITMS.RegisterResult":"1","InternetGatewayDevice.X_HW_UserInfo.Status":"0","InternetGatewayDevice.X_HW_UserInfo.Result":"1"}', 'InternetGatewayDevice.X_HW_DeviceInfo.SuperPassword', '华为电信定制光猫专属模板');
+-- TR098 模板
+('电信TR098模板', 'CTC', 'TR098', '*', 1, '{"InternetGatewayDevice.X_CT-COM_ITMS.Status":"0","InternetGatewayDevice.X_CT-COM_ITMS.RegisterResult":"1","InternetGatewayDevice.X_CT-COM_UserInfo.Status":"0","InternetGatewayDevice.X_CT-COM_UserInfo.Result":"1"}', 'InternetGatewayDevice.DeviceInfo.X_CT-COM_TeleComAccount.Password', '电信TR098通用注册模板'),
+('电信TR098华为模板', 'CTC', 'TR098', 'Huawei', 0, '{"InternetGatewayDevice.X_CT-COM_ITMS.Status":"0","InternetGatewayDevice.X_CT-COM_ITMS.RegisterResult":"1","InternetGatewayDevice.X_HW_UserInfo.Status":"0","InternetGatewayDevice.X_HW_UserInfo.Result":"1"}', 'InternetGatewayDevice.X_HW_DeviceInfo.SuperPassword', '华为电信TR098专属模板'),
+('联通TR098模板', 'CU', 'TR098', '*', 1, '{"InternetGatewayDevice.X_CU-COM_UserInfo.Status":"1","InternetGatewayDevice.X_CU-COM_UserInfo.Result":"1","InternetGatewayDevice.X_CU-COM_RegisterStatus":"1"}', 'InternetGatewayDevice.DeviceInfo.X_CU-COM_SuperUser.Password', '联通TR098通用注册模板'),
+('移动TR098模板', 'CMCC', 'TR098', '*', 1, '{"InternetGatewayDevice.X_CMCC_Manager.ITMS_Register":"1","InternetGatewayDevice.X_CMCC_UserInfo.RegisterResult":"1","InternetGatewayDevice.X_CMCC_RegisterStatus":"1"}', 'InternetGatewayDevice.DeviceInfo.X_CMCC_SuperUser.Password', '移动TR098通用注册模板'),
+-- TR181 模板
+('电信TR181模板', 'CTC', 'TR181', '*', 1, '{"Device.X_CT-COM_ITMS.Status":"0","Device.X_CT-COM_ITMS.RegisterResult":"1"}', 'Device.DeviceInfo.X_CT-COM_TeleComAccount.Password', '电信TR181通用注册模板'),
+('电信TR181华为模板', 'CTC', 'TR181', 'Huawei', 0, '{"Device.X_CT-COM_ITMS.Status":"0","Device.X_CT-COM_ITMS.RegisterResult":"1","Device.X_HW_UserInfo.Status":"0","Device.X_HW_UserInfo.Result":"1"}', 'Device.X_HW_DeviceInfo.SuperPassword', '华为电信TR181专属模板'),
+('联通TR181模板', 'CU', 'TR181', '*', 1, '{"Device.X_CU-COM_UserInfo.Status":"1","Device.X_CU-COM_UserInfo.Result":"1"}', 'Device.DeviceInfo.X_CU-COM_SuperUser.Password', '联通TR181通用注册模板'),
+('移动TR181模板', 'CMCC', 'TR181', '*', 1, '{"Device.X_CMCC_Manager.ITMS_RegisterStatus":"1","Device.X_CMCC_UserInfo.Result":"1"}', 'Device.DeviceInfo.X_CMCC_SuperUser.Password', '移动TR181通用注册模板');
 
 -- 批量任务表（task_queue）
 CREATE TABLE IF NOT EXISTS `task_queue` (

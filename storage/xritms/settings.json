@@ -1,0 +1,12 @@
+{
+    "acs_url": "",
+    "acs_username": "admin",
+    "acs_password": "admin",
+    "connection_request_username": "admin",
+    "connection_request_password": "admin",
+    "default_password_ctc": "nE7jA%5m",
+    "default_password_cu": "CUAdmin",
+    "default_password_cmcc": "aDm8H%MdA",
+    "auto_register": "1",
+    "prevent_redirect": "1"
+}

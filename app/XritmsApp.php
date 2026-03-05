@@ -9,11 +9,14 @@ class XritmsApp extends MoeApps {
     
     private function initDatabase() {
         $dbConfig = include E('MOEFRAME_ROOT') . '/conf/database.php';
+        $this->isSqlite = ($dbConfig['driver'] === 'sqlite');
+        
         try {
-            if ($dbConfig['driver'] === 'sqlite') {
+            if ($this->isSqlite) {
                 $dsn = "sqlite:" . $dbConfig['database'];
                 $this->db = new PDO($dsn);
                 $this->db->exec("PRAGMA foreign_keys = ON;");
+                $this->initSqliteTables();
             } else {
                 $dsn = "mysql:host={$dbConfig['host']};port={$dbConfig['port']};dbname={$dbConfig['database']};charset={$dbConfig['charset']}";
                 $this->db = new PDO($dsn, $dbConfig['username'], $dbConfig['password']);
@@ -22,6 +25,70 @@ class XritmsApp extends MoeApps {
         } catch (PDOException $e) {
             $this->writeLog('database_error', $e->getMessage());
         }
+    }
+    
+    private function initSqliteTables() {
+        $this->db->exec("CREATE TABLE IF NOT EXISTS cpe_devices (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            serial_number TEXT UNIQUE NOT NULL,
+            manufacturer TEXT,
+            product_class TEXT,
+            oui TEXT,
+            isp_type TEXT,
+            data_model TEXT DEFAULT 'TR098',
+            software_version TEXT,
+            hardware_version TEXT,
+            last_inform_time TEXT,
+            ip_address TEXT,
+            status INTEGER DEFAULT 0,
+            connection_request_url TEXT,
+            connection_request_username TEXT,
+            connection_request_password TEXT,
+            admin_password TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )");
+        
+        $this->db->exec("CREATE TABLE IF NOT EXISTS isp_parameter_templates (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            template_name TEXT NOT NULL,
+            isp TEXT NOT NULL,
+            data_model TEXT DEFAULT 'ALL',
+            manufacturer TEXT DEFAULT '*',
+            product_class TEXT DEFAULT '*',
+            is_default INTEGER DEFAULT 0,
+            register_nodes TEXT NOT NULL,
+            super_password_node TEXT,
+            description TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )");
+        
+        $this->db->exec("CREATE TABLE IF NOT EXISTS task_queue (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            serial_number TEXT NOT NULL,
+            task_type TEXT NOT NULL,
+            task_params TEXT,
+            status TEXT DEFAULT 'pending',
+            result TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )");
+        
+        $this->db->exec("CREATE TABLE IF NOT EXISTS cpe_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            serial_number TEXT,
+            log_type TEXT,
+            log_content TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )");
+        
+        $this->db->exec("CREATE TABLE IF NOT EXISTS admin_users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            username TEXT UNIQUE NOT NULL,
+            password TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )");
     }
     
     private function writeLog($type, $content, $serialNumber = 'unknown') {
@@ -79,12 +146,20 @@ class XritmsApp extends MoeApps {
         }
         
         $deviceId = $xml->xpath('//cwmp:DeviceId');
-        if ($deviceId) {
-            $deviceInfo['serial_number'] = (string)$deviceId[0]->cwmp->SerialNumber;
-            $deviceInfo['manufacturer'] = (string)$deviceId[0]->cwmp->Manufacturer;
-            $deviceInfo['product_class'] = (string)$deviceId[0]->cwmp->ProductClass;
-            $deviceInfo['oui'] = (string)$deviceId[0]->cwmp->OUI;
+        if (!$deviceId) {
+            $deviceId = $xml->xpath('//DeviceId');
         }
+        
+        if ($deviceId) {
+            $deviceInfo['serial_number'] = (string)$deviceId[0]->SerialNumber;
+            $deviceInfo['manufacturer'] = (string)$deviceId[0]->Manufacturer;
+            $deviceInfo['product_class'] = (string)$deviceId[0]->ProductClass;
+            $deviceInfo['oui'] = (string)$deviceId[0]->OUI;
+        } else {
+            $this->writeLog('parse_error', 'DeviceId not found in XML', 'unknown');
+        }
+        
+        $this->writeLog('parse_result', 'DeviceInfo: ' . json_encode($deviceInfo), $deviceInfo['serial_number'] ?? 'unknown');
         
         return [
             'device_info' => $deviceInfo,
@@ -94,23 +169,37 @@ class XritmsApp extends MoeApps {
     
     private function saveDeviceInfo($deviceData) {
         if (!$this->db || empty($deviceData['device_info']['serial_number'])) {
+            $this->writeLog('save_error', 'DB or SN empty: db=' . ($this->db ? 'ok' : 'null') . ', sn=' . ($deviceData['device_info']['serial_number'] ?? 'empty'), 'unknown');
             return 0;
         }
+        
+        $this->writeLog('save_device', 'Starting save for: ' . json_encode($deviceData['device_info']), $deviceData['device_info']['serial_number']);
         
         $ispType = $this->detectIsp($deviceData['device_info'], $deviceData['param_list']);
         $dataModel = $this->detectDataModel($deviceData['param_list']);
         
-        $sql = "INSERT INTO cpe_devices (serial_number, manufacturer, product_class, oui, isp_type, data_model, last_inform_time, ip_address, status) 
-                VALUES (:serial_number, :manufacturer, :product_class, :oui, :isp_type, :data_model, NOW(), :ip_address, 1)
-                ON DUPLICATE KEY UPDATE 
-                manufacturer = VALUES(manufacturer), 
-                product_class = VALUES(product_class), 
-                oui = VALUES(oui),
-                isp_type = VALUES(isp_type),
-                data_model = VALUES(data_model),
-                last_inform_time = NOW(),
-                ip_address = VALUES(ip_address),
-                status = 1";
+        $timeExpr = $this->isSqlite ? "datetime('now')" : "NOW()";
+        
+        $checkSql = "SELECT id FROM cpe_devices WHERE serial_number = :serial_number";
+        $stmt = $this->db->prepare($checkSql);
+        $stmt->execute([':serial_number' => $deviceData['device_info']['serial_number']]);
+        $exists = $stmt->fetch();
+        
+        if ($exists) {
+            $sql = "UPDATE cpe_devices SET 
+                    manufacturer = :manufacturer, 
+                    product_class = :product_class, 
+                    oui = :oui,
+                    isp_type = :isp_type,
+                    data_model = :data_model,
+                    last_inform_time = $timeExpr,
+                    ip_address = :ip_address,
+                    status = 1
+                    WHERE serial_number = :serial_number";
+        } else {
+            $sql = "INSERT INTO cpe_devices (serial_number, manufacturer, product_class, oui, isp_type, data_model, last_inform_time, ip_address, status) 
+                    VALUES (:serial_number, :manufacturer, :product_class, :oui, :isp_type, :data_model, $timeExpr, :ip_address, 1)";
+        }
         
         $stmt = $this->db->prepare($sql);
         $stmt->execute([
@@ -137,7 +226,7 @@ class XritmsApp extends MoeApps {
     
     private function detectDataModel($paramList) {
         foreach ($paramList as $key => $value) {
-            if (str_starts_with($key, 'Device.')) return 'TR181';
+            if (strpos($key, 'Device.') === 0) return 'TR181';
         }
         return 'TR098';
     }
@@ -155,7 +244,7 @@ class XritmsApp extends MoeApps {
         
         $acsUrl = 'http://' . ($_SERVER['SERVER_NAME'] ?? 'localhost') . ':' . ($_SERVER['SERVER_PORT'] ?? 80) . '/index.php';
         $firstKey = array_key_first($params);
-        if ($firstKey && str_starts_with($firstKey, 'Device.')) {
+        if ($firstKey && strpos($firstKey, 'Device.') === 0) {
             $params['Device.ManagementServer.URL'] = $acsUrl;
         } else {
             $params['InternetGatewayDevice.ManagementServer.URL'] = $acsUrl;
@@ -169,7 +258,7 @@ class XritmsApp extends MoeApps {
         
         $dataModel = 'TR098';
         foreach ($paramList as $key => $value) {
-            if (str_starts_with($key, 'Device.')) {
+            if (strpos($key, 'Device.') === 0) {
                 $dataModel = 'TR181';
                 break;
             }
