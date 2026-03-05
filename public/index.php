@@ -7,7 +7,10 @@
 // Turn off all error reporting temporarily
 error_reporting(0);
 ini_set('display_errors', 0);
- 
+
+ini_set('session.save_path', dirname(__DIR__) . '/storage/tmp');
+session_start();
+
 // Load Libraries
 foreach (glob("../lib/*.php") as $filename) {
     require_once $filename;

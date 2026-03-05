@@ -10,8 +10,14 @@ class XritmsApp extends MoeApps {
     private function initDatabase() {
         $dbConfig = include E('MOEFRAME_ROOT') . '/conf/database.php';
         try {
-            $dsn = "mysql:host={$dbConfig['host']};port={$dbConfig['port']};dbname={$dbConfig['database']};charset={$dbConfig['charset']}";
-            $this->db = new PDO($dsn, $dbConfig['username'], $dbConfig['password']);
+            if ($dbConfig['driver'] === 'sqlite') {
+                $dsn = "sqlite:" . $dbConfig['database'];
+                $this->db = new PDO($dsn);
+                $this->db->exec("PRAGMA foreign_keys = ON;");
+            } else {
+                $dsn = "mysql:host={$dbConfig['host']};port={$dbConfig['port']};dbname={$dbConfig['database']};charset={$dbConfig['charset']}";
+                $this->db = new PDO($dsn, $dbConfig['username'], $dbConfig['password']);
+            }
             $this->db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
         } catch (PDOException $e) {
             $this->writeLog('database_error', $e->getMessage());
@@ -253,14 +259,47 @@ class XritmsApp extends MoeApps {
             case 'devices':
                 $this->json(['code' => 0, 'data' => $this->getDevices()]);
                 break;
+            case 'device_detail':
+                $this->json(['code' => 0, 'data' => $this->getDeviceDetail()]);
+                break;
+            case 'device_params':
+                $this->json(['code' => 0, 'data' => $this->getDeviceParams()]);
+                break;
+            case 'devices_by_filter':
+                $this->json(['code' => 0, 'data' => $this->getDevicesByFilter()]);
+                break;
             case 'templates':
                 $this->json(['code' => 0, 'data' => $this->getTemplates()]);
+                break;
+            case 'template_detail':
+                $this->json(['code' => 0, 'data' => $this->getTemplateDetail()]);
+                break;
+            case 'template_save':
+                $this->json($this->saveTemplate());
+                break;
+            case 'template_delete':
+                $this->json($this->deleteTemplate());
                 break;
             case 'tasks':
                 $this->json(['code' => 0, 'data' => $this->getTasks()]);
                 break;
+            case 'task_create':
+                $this->json($this->createTask());
+                break;
+            case 'task_detail':
+                $this->json(['code' => 0, 'data' => $this->getTaskDetail()]);
+                break;
             case 'logs':
                 $this->json(['code' => 0, 'data' => $this->getLogs()]);
+                break;
+            case 'settings':
+                $this->json(['code' => 0, 'data' => $this->getSettings()]);
+                break;
+            case 'settings_save':
+                $this->json($this->saveSettings());
+                break;
+            case 'change_password':
+                $this->json($this->changePassword());
                 break;
             default:
                 $this->json(['code' => 404, 'msg' => '未知操作']);
@@ -272,8 +311,15 @@ class XritmsApp extends MoeApps {
             $username = $_POST['username'];
             $password = $_POST['password'];
             
-            if ($username === 'admin' && $password === 'admin123') {
+            $stmt = $this->db->prepare("SELECT * FROM admin_users WHERE username = ? AND status = 1");
+            $stmt->execute([$username]);
+            $user = $stmt->fetch(PDO::FETCH_ASSOC);
+            
+            if ($user && password_verify($password, $user['password'])) {
                 $_SESSION['admin_user'] = $username;
+                $_SESSION['admin_role'] = $user['role'];
+                $updateStmt = $this->db->prepare("UPDATE admin_users SET last_login_time = datetime('now') WHERE id = ?");
+                $updateStmt->execute([$user['id']]);
                 header('Location: /admin');
                 exit;
             } else {
@@ -472,7 +518,11 @@ class XritmsApp extends MoeApps {
             FROM cpe_devices");
         $result = $stmt->fetch(PDO::FETCH_ASSOC);
         
-        return $result ?: ['total' => 0, 'online' => 0, 'registered' => 0];
+        return [
+            'total' => (int)($result['total'] ?? 0),
+            'online' => (int)($result['online'] ?? 0),
+            'registered' => (int)($result['registered'] ?? 0)
+        ];
     }
     
     private function getDevices() {
@@ -509,6 +559,510 @@ class XritmsApp extends MoeApps {
         
         $stmt = $this->db->query("SELECT * FROM cpe_logs ORDER BY created_at DESC LIMIT 100");
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+    
+    private function getDeviceDetail() {
+        if (!$this->db) {
+            return null;
+        }
+        
+        $id = intval($_GET['id'] ?? 0);
+        if ($id <= 0) {
+            return null;
+        }
+        
+        $stmt = $this->db->prepare("SELECT * FROM cpe_devices WHERE id = ?");
+        $stmt->execute([$id]);
+        return $stmt->fetch(PDO::FETCH_ASSOC);
+    }
+    
+    private function getDeviceParams() {
+        if (!$this->db) {
+            return [];
+        }
+        
+        $serialNumber = $_GET['serial_number'] ?? '';
+        if (empty($serialNumber)) {
+            return [];
+        }
+        
+        $stmt = $this->db->prepare("SELECT content FROM cpe_logs WHERE serial_number = ? AND log_type = 'inform' ORDER BY created_at DESC LIMIT 1");
+        $stmt->execute([$serialNumber]);
+        $log = $stmt->fetch(PDO::FETCH_ASSOC);
+        
+        if (!$log) {
+            return [];
+        }
+        
+        $xml = simplexml_load_string($log['content']);
+        if (!$xml) {
+            return [];
+        }
+        
+        $xml->registerXPathNamespace('cwmp', 'urn:dslforum-org:cwmp-1-0');
+        $params = [];
+        
+        $paramList = $xml->xpath('//cwmp:ParameterList/cwmp:ParameterValueStruct');
+        if ($paramList) {
+            foreach ($paramList as $param) {
+                $name = (string)$param->cwmp->Name;
+                $value = (string)$param->cwmp->Value;
+                $params[$name] = $value;
+            }
+        }
+        
+        return $params;
+    }
+    
+    private function getDevicesByFilter() {
+        if (!$this->db) {
+            return [];
+        }
+        
+        $ispType = $_GET['isp_type'] ?? '';
+        $manufacturer = $_GET['manufacturer'] ?? '';
+        $status = $_GET['status'] ?? '';
+        $serialNumber = $_GET['serial_number'] ?? '';
+        
+        $sql = "SELECT * FROM cpe_devices WHERE 1=1";
+        $params = [];
+        
+        if (!empty($ispType)) {
+            $sql .= " AND isp_type = ?";
+            $params[] = $ispType;
+        }
+        
+        if (!empty($manufacturer)) {
+            $sql .= " AND manufacturer = ?";
+            $params[] = $manufacturer;
+        }
+        
+        if ($status !== '') {
+            $sql .= " AND status = ?";
+            $params[] = intval($status);
+        }
+        
+        if (!empty($serialNumber)) {
+            $sql .= " AND serial_number LIKE ?";
+            $params[] = '%' . $serialNumber . '%';
+        }
+        
+        $sql .= " ORDER BY last_inform_time DESC LIMIT 100";
+        
+        $stmt = $this->db->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+    
+    private function getTemplateDetail() {
+        if (!$this->db) {
+            return null;
+        }
+        
+        $id = intval($_GET['id'] ?? 0);
+        if ($id <= 0) {
+            return null;
+        }
+        
+        $stmt = $this->db->prepare("SELECT * FROM isp_parameter_templates WHERE id = ?");
+        $stmt->execute([$id]);
+        $template = $stmt->fetch(PDO::FETCH_ASSOC);
+        
+        if ($template && !empty($template['register_nodes'])) {
+            $template['register_nodes_array'] = json_decode($template['register_nodes'], true);
+        }
+        
+        return $template;
+    }
+    
+    private function saveTemplate() {
+        if (!$this->db) {
+            return ['code' => 500, 'msg' => '数据库未连接'];
+        }
+        
+        $id = intval($_POST['id'] ?? 0);
+        $templateName = trim($_POST['template_name'] ?? '');
+        $isp = trim($_POST['isp'] ?? '');
+        $dataModel = trim($_POST['data_model'] ?? 'ALL');
+        $manufacturer = trim($_POST['manufacturer'] ?? '*');
+        $productClass = trim($_POST['product_class'] ?? '*');
+        $isDefault = isset($_POST['is_default']) ? 1 : 0;
+        $registerNodesJson = trim($_POST['register_nodes'] ?? '{}');
+        $superPasswordNode = trim($_POST['super_password_node'] ?? '');
+        $description = trim($_POST['description'] ?? '');
+        
+        if (empty($templateName) || empty($isp)) {
+            return ['code' => 400, 'msg' => '模板名称和运营商不能为空'];
+        }
+        
+        $registerNodes = json_decode($registerNodesJson, true);
+        if (json_last_error() !== JSON_ERROR_NONE) {
+            return ['code' => 400, 'msg' => '注册节点JSON格式错误'];
+        }
+        
+        if ($isDefault) {
+            $stmt = $this->db->prepare("UPDATE isp_parameter_templates SET is_default = 0 WHERE isp = ?");
+            $stmt->execute([$isp]);
+        }
+        
+        if ($id > 0) {
+            $sql = "UPDATE isp_parameter_templates SET 
+                    template_name = ?, isp = ?, data_model = ?, manufacturer = ?, 
+                    product_class = ?, is_default = ?, register_nodes = ?, 
+                    super_password_node = ?, description = ? 
+                    WHERE id = ?";
+            $stmt = $this->db->prepare($sql);
+            $result = $stmt->execute([$templateName, $isp, $dataModel, $manufacturer, 
+                $productClass, $isDefault, $registerNodesJson, $superPasswordNode, 
+                $description, $id]);
+        } else {
+            $sql = "INSERT INTO isp_parameter_templates 
+                    (template_name, isp, data_model, manufacturer, product_class, 
+                    is_default, register_nodes, super_password_node, description) 
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+            $stmt = $this->db->prepare($sql);
+            $result = $stmt->execute([$templateName, $isp, $dataModel, $manufacturer, 
+                $productClass, $isDefault, $registerNodesJson, $superPasswordNode, 
+                $description]);
+        }
+        
+        if ($result) {
+            return ['code' => 0, 'msg' => '保存成功'];
+        }
+        return ['code' => 500, 'msg' => '保存失败'];
+    }
+    
+    private function deleteTemplate() {
+        if (!$this->db) {
+            return ['code' => 500, 'msg' => '数据库未连接'];
+        }
+        
+        $id = intval($_POST['id'] ?? 0);
+        if ($id <= 0) {
+            return ['code' => 400, 'msg' => '无效的模板ID'];
+        }
+        
+        $stmt = $this->db->prepare("DELETE FROM isp_parameter_templates WHERE id = ?");
+        $result = $stmt->execute([$id]);
+        
+        if ($result) {
+            return ['code' => 0, 'msg' => '删除成功'];
+        }
+        return ['code' => 500, 'msg' => '删除失败'];
+    }
+    
+    private function getTaskDetail() {
+        if (!$this->db) {
+            return null;
+        }
+        
+        $id = intval($_GET['id'] ?? 0);
+        if ($id <= 0) {
+            return null;
+        }
+        
+        $stmt = $this->db->prepare("SELECT * FROM task_queue WHERE id = ?");
+        $stmt->execute([$id]);
+        $task = $stmt->fetch(PDO::FETCH_ASSOC);
+        
+        if ($task && !empty($task['device_ids'])) {
+            $deviceIds = json_decode($task['device_ids'], true);
+            if (is_array($deviceIds) && count($deviceIds) > 0) {
+                $placeholders = implode(',', array_fill(0, count($deviceIds), '?'));
+                $sql = "SELECT id, serial_number, manufacturer, product_class, ip_address FROM cpe_devices WHERE id IN ($placeholders)";
+                $stmt = $this->db->prepare($sql);
+                $stmt->execute($deviceIds);
+                $task['devices'] = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            }
+        }
+        
+        return $task;
+    }
+    
+    private function createTask() {
+        if (!$this->db) {
+            return ['code' => 500, 'msg' => '数据库未连接'];
+        }
+        
+        $taskName = trim($_POST['task_name'] ?? '');
+        $taskType = trim($_POST['task_type'] ?? '');
+        $deviceIdsJson = trim($_POST['device_ids'] ?? '[]');
+        $taskParamsJson = trim($_POST['task_params'] ?? '{}');
+        
+        if (empty($taskName) || empty($taskType)) {
+            return ['code' => 400, 'msg' => '任务名称和类型不能为空'];
+        }
+        
+        $deviceIds = json_decode($deviceIdsJson, true);
+        if (!is_array($deviceIds) || count($deviceIds) == 0) {
+            return ['code' => 400, 'msg' => '请选择至少一个设备'];
+        }
+        
+        $validTypes = ['reboot', 'set_password', 'set_params', 'firmware_upgrade'];
+        if (!in_array($taskType, $validTypes)) {
+            return ['code' => 400, 'msg' => '无效的任务类型'];
+        }
+        
+        $sql = "INSERT INTO task_queue (task_name, task_type, device_ids, task_params, task_status) 
+                VALUES (?, ?, ?, ?, 'pending')";
+        $stmt = $this->db->prepare($sql);
+        $result = $stmt->execute([$taskName, $taskType, $deviceIdsJson, $taskParamsJson]);
+        
+        if ($result) {
+            $taskId = $this->db->lastInsertId();
+            $this->executeTaskAsync($taskId);
+            return ['code' => 0, 'msg' => '任务创建成功', 'data' => ['task_id' => $taskId]];
+        }
+        return ['code' => 500, 'msg' => '任务创建失败'];
+    }
+    
+    private function executeTaskAsync($taskId) {
+        if (!$this->db) {
+            return;
+        }
+        
+        $stmt = $this->db->prepare("SELECT * FROM task_queue WHERE id = ?");
+        $stmt->execute([$taskId]);
+        $task = $stmt->fetch(PDO::FETCH_ASSOC);
+        
+        if (!$task) {
+            return;
+        }
+        
+        $this->db->exec("UPDATE task_queue SET task_status = 'processing' WHERE id = $taskId");
+        
+        $deviceIds = json_decode($task['device_ids'], true);
+        $taskParams = json_decode($task['task_params'] ?? '{}', true);
+        
+        $successCount = 0;
+        $failCount = 0;
+        
+        foreach ($deviceIds as $deviceId) {
+            $result = $this->executeTaskOnDevice($task['task_type'], $deviceId, $taskParams);
+            if ($result) {
+                $successCount++;
+            } else {
+                $failCount++;
+            }
+        }
+        
+        $this->db->exec("UPDATE task_queue SET task_status = 'done', success_count = $successCount, fail_count = $failCount WHERE id = $taskId");
+    }
+    
+    private function executeTaskOnDevice($taskType, $deviceId, $taskParams) {
+        $stmt = $this->db->prepare("SELECT * FROM cpe_devices WHERE id = ?");
+        $stmt->execute([$deviceId]);
+        $device = $stmt->fetch(PDO::FETCH_ASSOC);
+        
+        if (!$device) {
+            return false;
+        }
+        
+        if ($taskType === 'reboot') {
+            return $this->sendRebootRequest($device);
+        } elseif ($taskType === 'set_password') {
+            $newPassword = $taskParams['new_password'] ?? 'nE7jA%5m';
+            return $this->sendSetPasswordRequest($device, $newPassword);
+        } elseif ($taskType === 'set_params') {
+            $params = $taskParams['params'] ?? [];
+            return $this->sendSetParamsRequest($device, $params);
+        }
+        
+        return false;
+    }
+    
+    private function sendRebootRequest($device) {
+        if (empty($device['connection_request_url'])) {
+            return false;
+        }
+        
+        $url = $device['connection_request_url'];
+        $username = $device['connection_request_username'] ?? 'admin';
+        $password = $device['connection_request_password'] ?? 'admin';
+        
+        $xml = '<?xml version="1.0" encoding="UTF-8"?>
+<soap-env:Envelope xmlns:soap-env="http://schemas.xmlsoap.org/soap/envelope/">
+  <soap-env:Header/>
+  <soap-env:Body>
+    <cwmp:Reboot xmlns:cwmp="urn:dslforum-org:cwmp-1-0">
+      <cwmp:CommandKey>reboot_' . time() . '</cwmp:CommandKey>
+    </cwmp:Reboot>
+  </soap-env:Body>
+</soap-env:Envelope>';
+        
+        return $this->sendCwmpRequest($url, $xml, $username, $password);
+    }
+    
+    private function sendSetPasswordRequest($device, $newPassword) {
+        if (empty($device['connection_request_url'])) {
+            return false;
+        }
+        
+        $template = $this->matchParameterTemplate($device['isp_type'], $device['manufacturer'], []);
+        if (empty($template) || empty($template['super_password_node'])) {
+            return false;
+        }
+        
+        $url = $device['connection_request_url'];
+        $username = $device['connection_request_username'] ?? 'admin';
+        $password = $device['connection_request_password'] ?? 'admin';
+        
+        $xml = '<?xml version="1.0" encoding="UTF-8"?>
+<soap-env:Envelope xmlns:soap-env="http://schemas.xmlsoap.org/soap/envelope/">
+  <soap-env:Header/>
+  <soap-env:Body>
+    <cwmp:SetParameterValues xmlns:cwmp="urn:dslforum-org:cwmp-1-0">
+      <cwmp:ParameterList>
+        <cwmp:ParameterValueStruct>
+          <cwmp:Name>' . htmlspecialchars($template['super_password_node']) . '</cwmp:Name>
+          <cwmp:Value>' . htmlspecialchars($newPassword) . '</cwmp:Value>
+        </cwmp:ParameterValueStruct>
+      </cwmp:ParameterList>
+      <cwmp:ParameterKey>password_' . time() . '</cwmp:ParameterKey>
+    </cwmp:SetParameterValues>
+  </soap-env:Body>
+</soap-env:Envelope>';
+        
+        return $this->sendCwmpRequest($url, $xml, $username, $password);
+    }
+    
+    private function sendSetParamsRequest($device, $params) {
+        if (empty($device['connection_request_url']) || empty($params)) {
+            return false;
+        }
+        
+        $url = $device['connection_request_url'];
+        $username = $device['connection_request_username'] ?? 'admin';
+        $password = $device['connection_request_password'] ?? 'admin';
+        
+        $xml = '<?xml version="1.0" encoding="UTF-8"?>
+<soap-env:Envelope xmlns:soap-env="http://schemas.xmlsoap.org/soap/envelope/">
+  <soap-env:Header/>
+  <soap-env:Body>
+    <cwmp:SetParameterValues xmlns:cwmp="urn:dslforum-org:cwmp-1-0">
+      <cwmp:ParameterList>
+';
+        
+        foreach ($params as $name => $value) {
+            $xml .= '        <cwmp:ParameterValueStruct>
+';
+            $xml .= '          <cwmp:Name>' . htmlspecialchars($name) . '</cwmp:Name>
+';
+            $xml .= '          <cwmp:Value>' . htmlspecialchars($value) . '</cwmp:Value>\n';
+            $xml .= '        </cwmp:ParameterValueStruct>\n';
+        }
+        
+        $xml .= '      </cwmp:ParameterList>
+';
+        $xml .= '      <cwmp:ParameterKey>params_' . time() . '</cwmp:ParameterKey>
+';
+        $xml .= '    </cwmp:SetParameterValues>\n';
+        $xml .= '  </soap-env:Body>\n';
+        $xml .= '</soap-env:Envelope>';
+        
+        return $this->sendCwmpRequest($url, $xml, $username, $password);
+    }
+    
+    private function sendCwmpRequest($url, $xml, $username, $password) {
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $url);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $xml);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 30);
+        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            'Content-Type: text/xml; charset=utf-8',
+            'SOAPAction: ""'
+        ]);
+        curl_setopt($ch, CURLOPT_USERPWD, $username . ':' . $password);
+        
+        $response = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        
+        return $httpCode >= 200 && $httpCode < 300;
+    }
+    
+    private function getSettings() {
+        $settingsFile = E('MOEFRAME_STORAGE') . '/xritms/settings.json';
+        if (file_exists($settingsFile)) {
+            return json_decode(file_get_contents($settingsFile), true) ?: [];
+        }
+        return [
+            'acs_url' => '',
+            'acs_username' => 'admin',
+            'acs_password' => 'admin',
+            'connection_request_username' => 'admin',
+            'connection_request_password' => 'admin',
+            'default_password_ctc' => 'nE7jA%5m',
+            'default_password_cu' => 'CUAdmin',
+            'default_password_cmcc' => 'aDm8H%MdA',
+            'auto_register' => '1',
+            'prevent_redirect' => '1'
+        ];
+    }
+    
+    private function saveSettings() {
+        $settingsFile = E('MOEFRAME_STORAGE') . '/xritms/settings.json';
+        
+        $settings = [
+            'acs_url' => trim($_POST['acs_url'] ?? ''),
+            'acs_username' => trim($_POST['acs_username'] ?? 'admin'),
+            'acs_password' => trim($_POST['acs_password'] ?? ''),
+            'connection_request_username' => trim($_POST['connection_request_username'] ?? 'admin'),
+            'connection_request_password' => trim($_POST['connection_request_password'] ?? ''),
+            'default_password_ctc' => trim($_POST['default_password_ctc'] ?? 'nE7jA%5m'),
+            'default_password_cu' => trim($_POST['default_password_cu'] ?? 'CUAdmin'),
+            'default_password_cmcc' => trim($_POST['default_password_cmcc'] ?? 'aDm8H%MdA'),
+            'auto_register' => isset($_POST['auto_register']) ? '1' : '0',
+            'prevent_redirect' => isset($_POST['prevent_redirect']) ? '1' : '0'
+        ];
+        
+        $dir = dirname($settingsFile);
+        if (!is_dir($dir)) {
+            mkdir($dir, 0755, true);
+        }
+        
+        if (file_put_contents($settingsFile, json_encode($settings, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE))) {
+            return ['code' => 0, 'msg' => '设置保存成功'];
+        }
+        return ['code' => 500, 'msg' => '设置保存失败'];
+    }
+    
+    private function changePassword() {
+        $oldPassword = $_POST['old_password'] ?? '';
+        $newPassword = $_POST['new_password'] ?? '';
+        $confirmPassword = $_POST['confirm_password'] ?? '';
+        
+        if (empty($oldPassword) || empty($newPassword) || empty($confirmPassword)) {
+            return ['code' => 400, 'msg' => '所有字段都不能为空'];
+        }
+        
+        if ($newPassword !== $confirmPassword) {
+            return ['code' => 400, 'msg' => '新密码与确认密码不一致'];
+        }
+        
+        if (strlen($newPassword) < 6) {
+            return ['code' => 400, 'msg' => '密码长度不能少于6位'];
+        }
+        
+        $username = $_SESSION['admin_user'];
+        
+        $stmt = $this->db->prepare("SELECT password FROM admin_users WHERE username = ?");
+        $stmt->execute([$username]);
+        $user = $stmt->fetch(PDO::FETCH_ASSOC);
+        
+        if (!$user || !password_verify($oldPassword, $user['password'])) {
+            return ['code' => 400, 'msg' => '原密码错误'];
+        }
+        
+        $hashedPassword = password_hash($newPassword, PASSWORD_DEFAULT);
+        
+        $updateStmt = $this->db->prepare("UPDATE admin_users SET password = ? WHERE username = ?");
+        if ($updateStmt->execute([$hashedPassword, $username])) {
+            return ['code' => 0, 'msg' => '密码修改成功'];
+        }
+        return ['code' => 500, 'msg' => '密码修改失败'];
     }
 }
 

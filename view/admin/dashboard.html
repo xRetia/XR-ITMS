@@ -9,30 +9,34 @@
         .nav-link { cursor: pointer; }
         .fade-enter-active, .fade-leave-active { transition: opacity 0.3s; }
         .fade-enter-from, .fade-leave-to { opacity: 0; }
+        .param-key { font-family: monospace; font-size: 0.85em; color: #0d6efd; }
+        .param-value { font-family: monospace; font-size: 0.85em; word-break: break-all; }
+        .modal-lg { max-width: 900px; }
     </style>
 </head>
 <body>
     <div id="app" class="container-fluid">
         <div class="row">
-            <div class="col-md-3 bg-dark text-white p-3">
-                <h2 class="mb-4">XR-ITMS</h2>
+            <div class="col-md-2 bg-dark text-white p-3" style="min-height: 100vh;">
+                <h4 class="mb-4">XR-ITMS</h4>
                 <ul class="nav flex-column">
                     <li class="nav-item"><a class="nav-link" :class="{ 'text-white': currentPage !== 'dashboard', 'fw-bold': currentPage === 'dashboard' }" @click="currentPage = 'dashboard'">仪表盘</a></li>
                     <li class="nav-item"><a class="nav-link" :class="{ 'text-white': currentPage !== 'devices', 'fw-bold': currentPage === 'devices' }" @click="currentPage = 'devices'">设备管理</a></li>
                     <li class="nav-item"><a class="nav-link" :class="{ 'text-white': currentPage !== 'templates', 'fw-bold': currentPage === 'templates' }" @click="currentPage = 'templates'">参数模板管理</a></li>
                     <li class="nav-item"><a class="nav-link" :class="{ 'text-white': currentPage !== 'tasks', 'fw-bold': currentPage === 'tasks' }" @click="currentPage = 'tasks'">批量任务管理</a></li>
                     <li class="nav-item"><a class="nav-link" :class="{ 'text-white': currentPage !== 'logs', 'fw-bold': currentPage === 'logs' }" @click="currentPage = 'logs'">日志审计</a></li>
+                    <li class="nav-item"><a class="nav-link" :class="{ 'text-white': currentPage !== 'settings', 'fw-bold': currentPage === 'settings' }" @click="currentPage = 'settings'">系统设置</a></li>
                     <li class="nav-item mt-5"><a class="nav-link text-white" href="/admin/logout">退出登录</a></li>
                 </ul>
             </div>
-            <div class="col-md-9 p-4">
+            <div class="col-md-10 p-4">
                 <transition name="fade" mode="out-in">
                     <div v-if="currentPage === 'dashboard'" key="dashboard">
-                        <h1>仪表盘</h1>
+                        <h2>仪表盘</h2>
                         <div class="mt-4">
                             <div class="row">
                                 <div class="col-md-3">
-                                    <div class="card">
+                                    <div class="card border-primary">
                                         <div class="card-body">
                                             <h5 class="card-title">设备总数</h5>
                                             <p class="card-text display-4">{{ stats.total }}</p>
@@ -40,18 +44,26 @@
                                     </div>
                                 </div>
                                 <div class="col-md-3">
-                                    <div class="card">
+                                    <div class="card border-success">
                                         <div class="card-body">
                                             <h5 class="card-title">在线设备</h5>
-                                            <p class="card-text display-4">{{ stats.online }}</p>
+                                            <p class="card-text display-4 text-success">{{ stats.online }}</p>
                                         </div>
                                     </div>
                                 </div>
                                 <div class="col-md-3">
-                                    <div class="card">
+                                    <div class="card border-info">
                                         <div class="card-body">
                                             <h5 class="card-title">已注册设备</h5>
-                                            <p class="card-text display-4">{{ stats.registered }}</p>
+                                            <p class="card-text display-4 text-info">{{ stats.registered }}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-md-3">
+                                    <div class="card border-warning">
+                                        <div class="card-body">
+                                            <h5 class="card-title">离线设备</h5>
+                                            <p class="card-text display-4 text-warning">{{ stats.total - stats.online - stats.registered }}</p>
                                         </div>
                                     </div>
                                 </div>
@@ -59,43 +71,86 @@
                         </div>
                     </div>
                     <div v-else-if="currentPage === 'devices'" key="devices">
-                        <h1>设备管理</h1>
-                        <div class="mt-4">
-                            <table class="table table-striped">
-                                <thead>
-                                    <tr>
-                                        <th>序列号</th>
-                                        <th>厂商</th>
-                                        <th>型号</th>
-                                        <th>运营商</th>
-                                        <th>数据模型</th>
-                                        <th>状态</th>
-                                        <th>最后上报时间</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <tr v-for="device in devices" :key="device.id">
-                                        <td>{{ device.serial_number }}</td>
-                                        <td>{{ device.manufacturer }}</td>
-                                        <td>{{ device.product_class }}</td>
-                                        <td>{{ device.isp_type }}</td>
-                                        <td>{{ device.data_model }}</td>
-                                        <td>
-                                            <span class="badge" :class="getStatusClass(device.status)">
-                                                {{ getStatusText(device.status) }}
-                                            </span>
-                                        </td>
-                                        <td>{{ device.last_inform_time }}</td>
-                                    </tr>
-                                    <tr v-if="devices.length === 0">
-                                        <td colspan="7" class="text-center">暂无设备数据</td>
-                                    </tr>
-                                </tbody>
-                            </table>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <h2>设备管理</h2>
+                            <div>
+                                <button class="btn btn-primary btn-sm" @click="openTaskModal()">批量操作</button>
+                                <button class="btn btn-secondary btn-sm" @click="loadDevices()">刷新</button>
+                            </div>
                         </div>
+                        <div class="mt-3 mb-3">
+                            <div class="row g-2">
+                                <div class="col-md-2">
+                                    <select class="form-select form-select-sm" v-model="deviceFilter.isp_type" @change="filterDevices()">
+                                        <option value="">全部运营商</option>
+                                        <option value="CTC">电信</option>
+                                        <option value="CU">联通</option>
+                                        <option value="CMCC">移动</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-2">
+                                    <input type="text" class="form-control form-control-sm" placeholder="厂商" v-model="deviceFilter.manufacturer" @change="filterDevices()">
+                                </div>
+                                <div class="col-md-2">
+                                    <select class="form-select form-select-sm" v-model="deviceFilter.status" @change="filterDevices()">
+                                        <option value="">全部状态</option>
+                                        <option value="0">离线</option>
+                                        <option value="1">在线</option>
+                                        <option value="2">已注册</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <input type="text" class="form-control form-control-sm" placeholder="序列号搜索" v-model="deviceFilter.serial_number" @change="filterDevices()">
+                                </div>
+                                <div class="col-md-2">
+                                    <button class="btn btn-outline-secondary btn-sm w-100" @click="clearFilter()">清除筛选</button>
+                                </div>
+                            </div>
+                        </div>
+                        <table class="table table-striped table-hover">
+                            <thead>
+                                <tr>
+                                    <th><input type="checkbox" @change="toggleSelectAll()" v-model="selectAll"></th>
+                                    <th>序列号</th>
+                                    <th>厂商</th>
+                                    <th>型号</th>
+                                    <th>运营商</th>
+                                    <th>数据模型</th>
+                                    <th>状态</th>
+                                    <th>最后上报时间</th>
+                                    <th>操作</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="device in devices" :key="device.id">
+                                    <td><input type="checkbox" :value="device.id" v-model="selectedDevices"></td>
+                                    <td>{{ device.serial_number }}</td>
+                                    <td>{{ device.manufacturer }}</td>
+                                    <td>{{ device.product_class }}</td>
+                                    <td>{{ device.isp_type }}</td>
+                                    <td>{{ device.data_model }}</td>
+                                    <td>
+                                        <span class="badge" :class="getStatusClass(device.status)">
+                                            {{ getStatusText(device.status) }}
+                                        </span>
+                                    </td>
+                                    <td>{{ device.last_inform_time }}</td>
+                                    <td>
+                                        <button class="btn btn-sm btn-info" @click="viewDeviceParams(device)">参数</button>
+                                        <button class="btn btn-sm btn-warning" @click="viewDeviceDetail(device)">详情</button>
+                                    </td>
+                                </tr>
+                                <tr v-if="devices.length === 0">
+                                    <td colspan="9" class="text-center">暂无设备数据</td>
+                                </tr>
+                            </tbody>
+                        </table>
                     </div>
                     <div v-else-if="currentPage === 'templates'" key="templates">
-                        <h1>参数模板管理</h1>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <h2>参数模板管理</h2>
+                            <button class="btn btn-primary btn-sm" @click="openTemplateModal()">添加模板</button>
+                        </div>
                         <div class="mt-4">
                             <table class="table table-striped">
                                 <thead>
@@ -106,6 +161,7 @@
                                         <th>厂商</th>
                                         <th>是否默认</th>
                                         <th>描述</th>
+                                        <th>操作</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -118,16 +174,23 @@
                                             <span v-if="template.is_default" class="badge bg-primary">默认</span>
                                         </td>
                                         <td>{{ template.description }}</td>
+                                        <td>
+                                            <button class="btn btn-sm btn-primary" @click="openTemplateModal(template)">编辑</button>
+                                            <button class="btn btn-sm btn-danger" @click="deleteTemplate(template.id)">删除</button>
+                                        </td>
                                     </tr>
                                     <tr v-if="templates.length === 0">
-                                        <td colspan="6" class="text-center">暂无模板数据</td>
+                                        <td colspan="7" class="text-center">暂无模板数据</td>
                                     </tr>
                                 </tbody>
                             </table>
                         </div>
                     </div>
                     <div v-else-if="currentPage === 'tasks'" key="tasks">
-                        <h1>批量任务管理</h1>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <h2>批量任务管理</h2>
+                            <button class="btn btn-primary btn-sm" @click="openTaskModal()">创建任务</button>
+                        </div>
                         <div class="mt-4">
                             <table class="table table-striped">
                                 <thead>
@@ -138,6 +201,7 @@
                                         <th>成功数</th>
                                         <th>失败数</th>
                                         <th>创建时间</th>
+                                        <th>操作</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -148,16 +212,19 @@
                                         <td>{{ task.success_count }}</td>
                                         <td>{{ task.fail_count }}</td>
                                         <td>{{ task.created_at }}</td>
+                                        <td>
+                                            <button class="btn btn-sm btn-info" @click="viewTaskDetail(task)">详情</button>
+                                        </td>
                                     </tr>
                                     <tr v-if="tasks.length === 0">
-                                        <td colspan="6" class="text-center">暂无任务数据</td>
+                                        <td colspan="7" class="text-center">暂无任务数据</td>
                                     </tr>
                                 </tbody>
                             </table>
                         </div>
                     </div>
                     <div v-else-if="currentPage === 'logs'" key="logs">
-                        <h1>日志审计</h1>
+                        <h2>日志审计</h2>
                         <div class="mt-4">
                             <table class="table table-striped">
                                 <thead>
@@ -172,7 +239,7 @@
                                     <tr v-for="log in logs" :key="log.id">
                                         <td>{{ log.serial_number }}</td>
                                         <td><span class="badge" :class="getLogTypeClass(log.log_type)">{{ getLogTypeText(log.log_type) }}</span></td>
-                                        <td><small>{{ log.content.substring(0, 100) }}{{ log.content.length > 100 ? '...' : '' }}</small></td>
+                                        <td><small>{{ log.content.substring(0, 150) }}{{ log.content.length > 150 ? '...' : '' }}</small></td>
                                         <td>{{ log.created_at }}</td>
                                     </tr>
                                     <tr v-if="logs.length === 0">
@@ -182,7 +249,292 @@
                             </table>
                         </div>
                     </div>
+                    <div v-else-if="currentPage === 'settings'" key="settings">
+                        <h2>系统设置</h2>
+                        <div class="mt-4">
+                            <ul class="nav nav-tabs" id="settingsTabs" role="tablist">
+                                <li class="nav-item" role="presentation">
+                                    <button class="nav-link active" id="basic-tab" data-bs-toggle="tab" data-bs-target="#basic" type="button">基本设置</button>
+                                </li>
+                                <li class="nav-item" role="presentation">
+                                    <button class="nav-link" id="password-tab" data-bs-toggle="tab" data-bs-target="#password" type="button">修改密码</button>
+                                </li>
+                            </ul>
+                            <div class="tab-content mt-3" id="settingsTabContent">
+                                <div class="tab-pane fade show active" id="basic" role="tabpanel">
+                                    <div class="card">
+                                        <div class="card-body">
+                                            <form @submit.prevent="saveSettings">
+                                                <h5 class="card-title">ACS服务器配置</h5>
+                                                <div class="mb-3">
+                                                    <label class="form-label">ACS URL</label>
+                                                    <input type="text" class="form-control" v-model="settings.acs_url" placeholder="自动获取当前服务器地址">
+                                                </div>
+                                                <div class="mb-3">
+                                                    <label class="form-label">ACS认证用户名</label>
+                                                    <input type="text" class="form-control" v-model="settings.acs_username">
+                                                </div>
+                                                <div class="mb-3">
+                                                    <label class="form-label">ACS认证密码</label>
+                                                    <input type="password" class="form-control" v-model="settings.acs_password">
+                                                </div>
+                                                <hr>
+                                                <h5 class="card-title">连接请求认证</h5>
+                                                <div class="mb-3">
+                                                    <label class="form-label">连接请求用户名</label>
+                                                    <input type="text" class="form-control" v-model="settings.connection_request_username">
+                                                </div>
+                                                <div class="mb-3">
+                                                    <label class="form-label">连接请求密码</label>
+                                                    <input type="password" class="form-control" v-model="settings.connection_request_password">
+                                                </div>
+                                                <hr>
+                                                <h5 class="card-title">默认超级密码</h5>
+                                                <div class="row">
+                                                    <div class="col-md-4">
+                                                        <div class="mb-3">
+                                                            <label class="form-label">电信默认密码</label>
+                                                            <input type="text" class="form-control" v-model="settings.default_password_ctc">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col-md-4">
+                                                        <div class="mb-3">
+                                                            <label class="form-label">联通默认密码</label>
+                                                            <input type="text" class="form-control" v-model="settings.default_password_cu">
+                                                        </div>
+                                                    </div>
+                                                    <div class="col-md-4">
+                                                        <div class="mb-3">
+                                                            <label class="form-label">移动默认密码</label>
+                                                            <input type="text" class="form-control" v-model="settings.default_password_cmcc">
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <hr>
+                                                <h5 class="card-title">功能选项</h5>
+                                                <div class="mb-3 form-check">
+                                                    <input type="checkbox" class="form-check-input" id="auto_register" v-model="settings.auto_register">
+                                                    <label class="form-check-label" for="auto_register">设备自动注册</label>
+                                                </div>
+                                                <div class="mb-3 form-check">
+                                                    <input type="checkbox" class="form-check-input" id="prevent_redirect" v-model="settings.prevent_redirect">
+                                                    <label class="form-check-label" for="prevent_redirect">防止设备切回运营商平台</label>
+                                                </div>
+                                                <button type="submit" class="btn btn-primary">保存设置</button>
+                                            </form>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="tab-pane fade" id="password" role="tabpanel">
+                                    <div class="card">
+                                        <div class="card-body">
+                                            <form @submit.prevent="changePassword">
+                                                <h5 class="card-title">修改登录密码</h5>
+                                                <div class="mb-3">
+                                                    <label class="form-label">原密码</label>
+                                                    <input type="password" class="form-control" v-model="password.old_password" required>
+                                                </div>
+                                                <div class="mb-3">
+                                                    <label class="form-label">新密码</label>
+                                                    <input type="password" class="form-control" v-model="password.new_password" required minlength="6">
+                                                </div>
+                                                <div class="mb-3">
+                                                    <label class="form-label">确认新密码</label>
+                                                    <input type="password" class="form-control" v-model="password.confirm_password" required minlength="6">
+                                                </div>
+                                                <button type="submit" class="btn btn-warning">修改密码</button>
+                                            </form>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
                 </transition>
+            </div>
+        </div>
+
+        <div class="modal fade" id="templateModal" tabindex="-1">
+            <div class="modal-dialog modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">{{ templateEdit.id ? '编辑模板' : '添加模板' }}</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <form>
+                            <div class="mb-3">
+                                <label class="form-label">模板名称</label>
+                                <input type="text" class="form-control" v-model="templateEdit.template_name" required>
+                            </div>
+                            <div class="row">
+                                <div class="col-md-4">
+                                    <div class="mb-3">
+                                        <label class="form-label">运营商</label>
+                                        <select class="form-select" v-model="templateEdit.isp" required>
+                                            <option value="CTC">电信</option>
+                                            <option value="CU">联通</option>
+                                            <option value="CMCC">移动</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="mb-3">
+                                        <label class="form-label">数据模型</label>
+                                        <select class="form-select" v-model="templateEdit.data_model">
+                                            <option value="ALL">ALL</option>
+                                            <option value="TR098">TR-098</option>
+                                            <option value="TR181">TR-181</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="mb-3">
+                                        <label class="form-label">厂商</label>
+                                        <input type="text" class="form-control" v-model="templateEdit.manufacturer" placeholder="* 为通用">
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">产品型号</label>
+                                <input type="text" class="form-control" v-model="templateEdit.product_class" placeholder="* 为通用">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">超级密码节点路径</label>
+                                <input type="text" class="form-control" v-model="templateEdit.super_password_node">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">注册节点 (JSON格式)</label>
+                                <textarea class="form-control font-monospace" rows="6" v-model="templateEdit.register_nodes">{{ templateEdit.register_nodes }}</textarea>
+                            </div>
+                            <div class="mb-3 form-check">
+                                <input type="checkbox" class="form-check-input" id="is_default" v-model="templateEdit.is_default">
+                                <label class="form-check-label" for="is_default">设为该运营商默认模板</label>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">描述</label>
+                                <textarea class="form-control" rows="2" v-model="templateEdit.description"></textarea>
+                            </div>
+                        </form>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                        <button type="button" class="btn btn-primary" @click="saveTemplate">保存</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal fade" id="taskModal" tabindex="-1">
+            <div class="modal-dialog modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">创建批量任务</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <form>
+                            <div class="mb-3">
+                                <label class="form-label">任务名称</label>
+                                <input type="text" class="form-control" v-model="taskEdit.task_name" required>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label">任务类型</label>
+                                <select class="form-select" v-model="taskEdit.task_type" required @change="onTaskTypeChange">
+                                    <option value="reboot">设备重启</option>
+                                    <option value="set_password">修改超级密码</option>
+                                    <option value="set_params">自定义参数</option>
+                                </select>
+                            </div>
+                            <div class="mb-3" v-if="selectedDevices.length > 0">
+                                <label class="form-label">已选设备 ({{ selectedDevices.length }} 台)</label>
+                                <div class="form-control" style="max-height: 150px; overflow-y: auto;">
+                                    <span v-for="id in selectedDevices" :key="id" class="badge bg-info me-1">{{ id }}</span>
+                                </div>
+                            </div>
+                            <div class="mb-3" v-if="taskEdit.task_type === 'set_password'">
+                                <label class="form-label">新密码</label>
+                                <input type="text" class="form-control" v-model="taskEdit.task_params.new_password" placeholder="留空使用默认密码">
+                            </div>
+                            <div class="mb-3" v-if="taskEdit.task_type === 'set_params'">
+                                <label class="form-label">参数设置 (JSON格式)</label>
+                                <textarea class="form-control font-monospace" rows="6" v-model="taskEdit.task_params.params_json" placeholder='{"节点路径":"值"}'></textarea>
+                            </div>
+                        </form>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                        <button type="button" class="btn btn-primary" @click="createTask">创建任务</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal fade" id="deviceParamsModal" tabindex="-1">
+            <div class="modal-dialog modal-xl">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">设备参数 - {{ currentDevice.serial_number }}</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <table class="table table-sm table-bordered">
+                            <thead>
+                                <tr>
+                                    <th style="width: 40%">参数名称</th>
+                                    <th>参数值</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr v-for="(value, key) in deviceParams" :key="key">
+                                    <td class="param-key">{{ key }}</td>
+                                    <td class="param-value">{{ value }}</td>
+                                </tr>
+                                <tr v-if="Object.keys(deviceParams).length === 0">
+                                    <td colspan="2" class="text-center">暂无参数数据</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="modal fade" id="deviceDetailModal" tabindex="-1">
+            <div class="modal-dialog modal-lg">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <h5 class="modal-title">设备详情</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body" v-if="currentDevice">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <p><strong>序列号:</strong> {{ currentDevice.serial_number }}</p>
+                                <p><strong>厂商:</strong> {{ currentDevice.manufacturer }}</p>
+                                <p><strong>型号:</strong> {{ currentDevice.product_class }}</p>
+                                <p><strong>OUI:</strong> {{ currentDevice.oui }}</p>
+                            </div>
+                            <div class="col-md-6">
+                                <p><strong>运营商:</strong> {{ currentDevice.isp_type }}</p>
+                                <p><strong>数据模型:</strong> {{ currentDevice.data_model }}</p>
+                                <p><strong>状态:</strong> <span class="badge" :class="getStatusClass(currentDevice.status)">{{ getStatusText(currentDevice.status) }}</span></p>
+                                <p><strong>IP地址:</strong> {{ currentDevice.ip_address }}</p>
+                            </div>
+                        </div>
+                        <hr>
+                        <div class="row">
+                            <div class="col-md-6">
+                                <p><strong>软件版本:</strong> {{ currentDevice.software_version || 'N/A' }}</p>
+                            </div>
+                            <div class="col-md-6">
+                                <p><strong>硬件版本:</strong> {{ currentDevice.hardware_version || 'N/A' }}</p>
+                            </div>
+                        </div>
+                        <p><strong>最后上报时间:</strong> {{ currentDevice.last_inform_time }}</p>
+                        <p><strong>Connection Request URL:</strong> {{ currentDevice.connection_request_url || 'N/A' }}</p>
+                    </div>
+                </div>
             </div>
         </div>
     </div>
@@ -190,7 +542,7 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
     <script>
-        const { createApp, ref, watch } = Vue;
+        const { createApp, ref, watch, nextTick } = Vue;
 
         createApp({
             setup() {
@@ -200,14 +552,28 @@
                 const templates = ref([]);
                 const tasks = ref([]);
                 const logs = ref([]);
+                const settings = ref({});
+                const password = ref({ old_password: '', new_password: '', confirm_password: '' });
+                const selectedDevices = ref([]);
+                const selectAll = ref(false);
+                const deviceFilter = ref({ isp_type: '', manufacturer: '', status: '', serial_number: '' });
+                const deviceParams = ref({});
+                const currentDevice = ref({});
+                const templateEdit = ref({});
+                const taskEdit = ref({});
+                let templateModal = null;
+                let taskModal = null;
+                let deviceParamsModal = null;
+                let deviceDetailModal = null;
 
                 const loadData = (action, dataRef) => {
-                    fetch('/admin/api?action=' + action)
+                    return fetch('/admin/api?action=' + action)
                         .then(response => response.json())
                         .then(result => {
                             if (result.code === 0) {
                                 dataRef.value = result.data;
                             }
+                            return result;
                         });
                 };
 
@@ -216,6 +582,210 @@
                 const loadTemplates = () => loadData('templates', templates);
                 const loadTasks = () => loadData('tasks', tasks);
                 const loadLogs = () => loadData('logs', logs);
+                const loadSettings = () => loadData('settings', settings);
+
+                const filterDevices = () => {
+                    const params = new URLSearchParams();
+                    if (deviceFilter.value.isp_type) params.append('isp_type', deviceFilter.value.isp_type);
+                    if (deviceFilter.value.manufacturer) params.append('manufacturer', deviceFilter.value.manufacturer);
+                    if (deviceFilter.value.status !== '') params.append('status', deviceFilter.value.status);
+                    if (deviceFilter.value.serial_number) params.append('serial_number', deviceFilter.value.serial_number);
+                    
+                    fetch('/admin/api?action=devices_by_filter&' + params.toString())
+                        .then(r => r.json())
+                        .then(result => {
+                            if (result.code === 0) devices.value = result.data;
+                        });
+                };
+
+                const clearFilter = () => {
+                    deviceFilter.value = { isp_type: '', manufacturer: '', status: '', serial_number: '' };
+                    loadDevices();
+                };
+
+                const toggleSelectAll = () => {
+                    if (selectAll.value) {
+                        selectedDevices.value = devices.value.map(d => d.id);
+                    } else {
+                        selectedDevices.value = [];
+                    }
+                };
+
+                const viewDeviceParams = (device) => {
+                    currentDevice.value = device;
+                    fetch('/admin/api?action=device_params&serial_number=' + encodeURIComponent(device.serial_number))
+                        .then(r => r.json())
+                        .then(result => {
+                            if (result.code === 0) deviceParams.value = result.data;
+                            else deviceParams.value = {};
+                            nextTick(() => {
+                                if (!deviceParamsModal) deviceParamsModal = new bootstrap.Modal(document.getElementById('deviceParamsModal'));
+                                deviceParamsModal.show();
+                            });
+                        });
+                };
+
+                const viewDeviceDetail = (device) => {
+                    currentDevice.value = device;
+                    nextTick(() => {
+                        if (!deviceDetailModal) deviceDetailModal = new bootstrap.Modal(document.getElementById('deviceDetailModal'));
+                        deviceDetailModal.show();
+                    });
+                };
+
+                const openTemplateModal = (template = null) => {
+                    if (template) {
+                        templateEdit.value = { ...template, register_nodes: template.register_nodes };
+                    } else {
+                        templateEdit.value = {
+                            template_name: '',
+                            isp: 'CTC',
+                            data_model: 'ALL',
+                            manufacturer: '*',
+                            product_class: '*',
+                            is_default: false,
+                            register_nodes: '{"":"":""}',
+                            super_password_node: '',
+                            description: ''
+                        };
+                    }
+                    nextTick(() => {
+                        if (!templateModal) templateModal = new bootstrap.Modal(document.getElementById('templateModal'));
+                        templateModal.show();
+                    });
+                };
+
+                const saveTemplate = () => {
+                    const formData = new FormData();
+                    if (templateEdit.value.id) formData.append('id', templateEdit.value.id);
+                    formData.append('template_name', templateEdit.value.template_name);
+                    formData.append('isp', templateEdit.value.isp);
+                    formData.append('data_model', templateEdit.value.data_model);
+                    formData.append('manufacturer', templateEdit.value.manufacturer);
+                    formData.append('product_class', templateEdit.value.product_class);
+                    formData.append('is_default', templateEdit.value.is_default ? 1 : 0);
+                    formData.append('register_nodes', templateEdit.value.register_nodes);
+                    formData.append('super_password_node', templateEdit.value.super_password_node);
+                    formData.append('description', templateEdit.value.description);
+
+                    fetch('/admin/api?action=template_save', { method: 'POST', body: formData })
+                        .then(r => r.json())
+                        .then(result => {
+                            alert(result.msg);
+                            if (result.code === 0) {
+                                templateModal.hide();
+                                loadTemplates();
+                            }
+                        });
+                };
+
+                const deleteTemplate = (id) => {
+                    if (!confirm('确定要删除这个模板吗？')) return;
+                    const formData = new FormData();
+                    formData.append('id', id);
+                    fetch('/admin/api?action=template_delete', { method: 'POST', body: formData })
+                        .then(r => r.json())
+                        .then(result => {
+                            alert(result.msg);
+                            if (result.code === 0) loadTemplates();
+                        });
+                };
+
+                const openTaskModal = () => {
+                    taskEdit.value = {
+                        task_name: '',
+                        task_type: 'reboot',
+                        task_params: { new_password: '', params_json: '' }
+                    };
+                    nextTick(() => {
+                        if (!taskModal) taskModal = new bootstrap.Modal(document.getElementById('taskModal'));
+                        taskModal.show();
+                    });
+                };
+
+                const onTaskTypeChange = () => {
+                    taskEdit.value.task_params = { new_password: '', params_json: '' };
+                };
+
+                const createTask = () => {
+                    const deviceIds = selectedDevices.value.length > 0 ? selectedDevices.value : [];
+                    if (deviceIds.length === 0) {
+                        alert('请至少选择一个设备');
+                        return;
+                    }
+
+                    let taskParams = {};
+                    if (taskEdit.value.task_type === 'set_password') {
+                        taskParams.new_password = taskEdit.value.task_params.new_password || 'nE7jA%5m';
+                    } else if (taskEdit.value.task_type === 'set_params') {
+                        try {
+                            taskParams.params = JSON.parse(taskEdit.value.task_params.params_json || '{}');
+                        } catch (e) {
+                            alert('参数JSON格式错误');
+                            return;
+                        }
+                    }
+
+                    const formData = new FormData();
+                    formData.append('task_name', taskEdit.value.task_name);
+                    formData.append('task_type', taskEdit.value.task_type);
+                    formData.append('device_ids', JSON.stringify(deviceIds));
+                    formData.append('task_params', JSON.stringify(taskParams));
+
+                    fetch('/admin/api?action=task_create', { method: 'POST', body: formData })
+                        .then(r => r.json())
+                        .then(result => {
+                            alert(result.msg);
+                            if (result.code === 0) {
+                                taskModal.hide();
+                                selectedDevices.value = [];
+                                selectAll.value = false;
+                                loadTasks();
+                            }
+                        });
+                };
+
+                const viewTaskDetail = (task) => {
+                    alert('任务详情: ' + task.task_name + '\n类型: ' + task.task_type + '\n状态: ' + task.task_status);
+                };
+
+                const saveSettings = () => {
+                    const formData = new FormData();
+                    formData.append('acs_url', settings.value.acs_url || '');
+                    formData.append('acs_username', settings.value.acs_username || 'admin');
+                    formData.append('acs_password', settings.value.acs_password || '');
+                    formData.append('connection_request_username', settings.value.connection_request_username || 'admin');
+                    formData.append('connection_request_password', settings.value.connection_request_password || '');
+                    formData.append('default_password_ctc', settings.value.default_password_ctc || 'nE7jA%5m');
+                    formData.append('default_password_cu', settings.value.default_password_cu || 'CUAdmin');
+                    formData.append('default_password_cmcc', settings.value.default_password_cmcc || 'aDm8H%MdA');
+                    formData.append('auto_register', settings.value.auto_register ? 1 : 0);
+                    formData.append('prevent_redirect', settings.value.prevent_redirect ? 1 : 0);
+
+                    fetch('/admin/api?action=settings_save', { method: 'POST', body: formData })
+                        .then(r => r.json())
+                        .then(result => alert(result.msg));
+                };
+
+                const changePassword = () => {
+                    if (password.value.new_password !== password.value.confirm_password) {
+                        alert('新密码与确认密码不一致');
+                        return;
+                    }
+                    const formData = new FormData();
+                    formData.append('old_password', password.value.old_password);
+                    formData.append('new_password', password.value.new_password);
+                    formData.append('confirm_password', password.value.confirm_password);
+
+                    fetch('/admin/api?action=change_password', { method: 'POST', body: formData })
+                        .then(r => r.json())
+                        .then(result => {
+                            alert(result.msg);
+                            if (result.code === 0) {
+                                password.value = { old_password: '', new_password: '', confirm_password: '' };
+                            }
+                        });
+                };
 
                 watch(currentPage, (newPage) => {
                     if (newPage === 'dashboard') loadStats();
@@ -223,63 +793,34 @@
                     else if (newPage === 'templates') loadTemplates();
                     else if (newPage === 'tasks') loadTasks();
                     else if (newPage === 'logs') loadLogs();
+                    else if (newPage === 'settings') loadSettings();
                 }, { immediate: true });
 
                 const getStatusClass = (status) => {
                     const classes = { 0: 'bg-secondary', 1: 'bg-success', 2: 'bg-primary' };
                     return classes[status] || 'bg-secondary';
                 };
-
-                const getStatusText = (status) => {
-                    const texts = { 0: '离线', 1: '在线', 2: '已注册' };
-                    return texts[status] || '未知';
-                };
-
-                const getTaskTypeClass = (type) => {
-                    const classes = { reboot: 'bg-warning', set_password: 'bg-info', set_params: 'bg-primary', firmware_upgrade: 'bg-secondary' };
-                    return classes[type] || 'bg-secondary';
-                };
-
-                const getTaskTypeText = (type) => {
-                    const texts = { reboot: '重启', set_password: '修改密码', set_params: '设置参数', firmware_upgrade: '固件升级' };
-                    return texts[type] || type;
-                };
-
-                const getTaskStatusClass = (status) => {
-                    const classes = { pending: 'bg-secondary', processing: 'bg-primary', done: 'bg-success', failed: 'bg-danger' };
-                    return classes[status] || 'bg-secondary';
-                };
-
-                const getTaskStatusText = (status) => {
-                    const texts = { pending: '待执行', processing: '执行中', done: '已完成', failed: '失败' };
-                    return texts[status] || status;
-                };
-
-                const getLogTypeClass = (type) => {
-                    const classes = { inform: 'bg-primary', request: 'bg-info', response: 'bg-success', error: 'bg-danger' };
-                    return classes[type] || 'bg-secondary';
-                };
-
-                const getLogTypeText = (type) => {
-                    const texts = { inform: 'Inform', request: '请求', response: '响应', error: '错误' };
-                    return texts[type] || type;
-                };
+                const getStatusText = (status) => { const texts = { 0: '离线', 1: '在线', 2: '已注册' }; return texts[status] || '未知'; };
+                const getTaskTypeClass = (type) => { const classes = { reboot: 'bg-warning', set_password: 'bg-info', set_params: 'bg-primary', firmware_upgrade: 'bg-secondary' }; return classes[type] || 'bg-secondary'; };
+                const getTaskTypeText = (type) => { const texts = { reboot: '重启', set_password: '修改密码', set_params: '设置参数', firmware_upgrade: '固件升级' }; return texts[type] || type; };
+                const getTaskStatusClass = (status) => { const classes = { pending: 'bg-secondary', processing: 'bg-primary', done: 'bg-success', failed: 'bg-danger' }; return classes[status] || 'bg-secondary'; };
+                const getTaskStatusText = (status) => { const texts = { pending: '待执行', processing: '执行中', done: '已完成', failed: '失败' }; return texts[status] || status; };
+                const getLogTypeClass = (type) => { const classes = { inform: 'bg-primary', request: 'bg-info', response: 'bg-success', error: 'bg-danger' }; return classes[type] || 'bg-secondary'; };
+                const getLogTypeText = (type) => { const texts = { inform: 'Inform', request: '请求', response: '响应', error: '错误' }; return texts[type] || type; };
 
                 return {
-                    currentPage,
-                    stats,
-                    devices,
-                    templates,
-                    tasks,
-                    logs,
-                    getStatusClass,
-                    getStatusText,
-                    getTaskTypeClass,
-                    getTaskTypeText,
-                    getTaskStatusClass,
-                    getTaskStatusText,
-                    getLogTypeClass,
-                    getLogTypeText
+                    currentPage, stats, devices, templates, tasks, logs, settings,
+                    password,
+                    selectedDevices, selectAll, deviceFilter, deviceParams, currentDevice,
+                    templateEdit, taskEdit,
+                    loadStats, loadDevices, loadTemplates, loadTasks, loadLogs, loadSettings,
+                    filterDevices, clearFilter, toggleSelectAll,
+                    viewDeviceParams, viewDeviceDetail,
+                    openTemplateModal, saveTemplate, deleteTemplate,
+                    openTaskModal, onTaskTypeChange, createTask, viewTaskDetail,
+                    saveSettings, changePassword,
+                    getStatusClass, getStatusText, getTaskTypeClass, getTaskTypeText,
+                    getTaskStatusClass, getTaskStatusText, getLogTypeClass, getLogTypeText
                 };
             }
         }).mount('#app');
