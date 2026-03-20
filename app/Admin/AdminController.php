@@ -77,6 +77,9 @@ class AdminController {
             case 'task_detail':
                 $this->json(['code' => 0, 'data' => $this->taskManager->getTaskDetail($_GET['id'] ?? 0)]);
                 break;
+            case 'device_delete':
+                $this->json($this->deviceManager->deleteDevices($_POST['ids'] ?? []));
+                break;
             case 'logs':
                 $this->json(['code' => 0, 'data' => $this->getLogs()]);
                 break;
@@ -157,6 +160,8 @@ class AdminController {
                     $status_badge = '<span class="badge bg-primary">已启用</span>';
                 }
                 
+                $lastInformTime = $this->database->formatTimeToGMT8($device['last_inform_time'] ?? '');
+                
                 $device_rows .= '<tr>';
                 $device_rows .= '<td>' . htmlspecialchars($device['serial_number']) . '</td>';
                 $device_rows .= '<td>' . htmlspecialchars($device['manufacturer'] ?? '') . '</td>';
@@ -164,7 +169,7 @@ class AdminController {
                 $device_rows .= '<td>' . htmlspecialchars($device['isp_type'] ?? '') . '</td>';
                 $device_rows .= '<td>' . htmlspecialchars($device['data_model'] ?? '') . '</td>';
                 $device_rows .= '<td>' . $status_badge . '</td>';
-                $device_rows .= '<td>' . htmlspecialchars($device['last_inform_time'] ?? '') . '</td>';
+                $device_rows .= '<td>' . htmlspecialchars($lastInformTime) . '</td>';
                 $device_rows .= '</tr>';
             }
         } else {
@@ -248,7 +253,7 @@ class AdminController {
                 $task_rows .= '<td>' . $task_status_badge . '</td>';
                 $task_rows .= '<td>' . htmlspecialchars($task['success_count']) . '</td>';
                 $task_rows .= '<td>' . htmlspecialchars($task['fail_count']) . '</td>';
-                $task_rows .= '<td>' . htmlspecialchars($task['created_at']) . '</td>';
+                $task_rows .= '<td>' . htmlspecialchars($this->database->formatTimeToGMT8($task['created_at'])) . '</td>';
                 $task_rows .= '</tr>';
             }
         } else {
@@ -289,7 +294,7 @@ class AdminController {
                 $log_rows .= '<td>' . htmlspecialchars($log['serial_number'] ?? '') . '</td>';
                 $log_rows .= '<td>' . $log_type_badge . '</td>';
                 $log_rows .= '<td><small>' . htmlspecialchars($content_preview) . '</small></td>';
-                $log_rows .= '<td>' . htmlspecialchars($log['created_at']) . '</td>';
+                $log_rows .= '<td>' . htmlspecialchars($this->database->formatTimeToGMT8($log['created_at'])) . '</td>';
                 $log_rows .= '</tr>';
             }
         } else {

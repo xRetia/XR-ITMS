@@ -15,7 +15,8 @@ class ConfigManager {
             'default_password_cu' => 'CUAdmin',
             'default_password_cmcc' => 'aDm8H%MdA',
             'auto_register' => '1',
-            'prevent_redirect' => '1'
+            'prevent_redirect' => '1',
+            'offline_timeout' => 600
         ];
     }
     

@@ -24,12 +24,12 @@ class XritmsApp extends MoeApps {
     private function initModules() {
         $this->database = new Database();
         $this->cwmpHandler = new CwmpHandler($this->database);
-        $this->deviceManager = new DeviceManager($this->database);
-        $this->cwmpHandler->setDeviceManager($this->deviceManager);
-        $this->deviceManager->setCwmpHandler($this->cwmpHandler);
         $this->templateManager = new TemplateManager($this->database);
         $this->taskManager = new TaskManager($this->database, $this->cwmpHandler);
         $this->configManager = new ConfigManager();
+        $this->deviceManager = new DeviceManager($this->database, $this->configManager);
+        $this->cwmpHandler->setDeviceManager($this->deviceManager);
+        $this->deviceManager->setCwmpHandler($this->cwmpHandler);
         $this->adminController = new AdminController(
             $this->database,
             $this->deviceManager,

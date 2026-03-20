@@ -2,13 +2,19 @@
 class DeviceManager {
     private $database;
     private $cwmpHandler;
+    private $configManager;
     
-    public function __construct($database) {
+    public function __construct($database, $configManager = null) {
         $this->database = $database;
+        $this->configManager = $configManager;
     }
     
     public function setCwmpHandler($cwmpHandler) {
         $this->cwmpHandler = $cwmpHandler;
+    }
+    
+    public function setConfigManager($configManager) {
+        $this->configManager = $configManager;
     }
     
     public function saveDeviceInfo($deviceData) {
@@ -87,7 +93,42 @@ class DeviceManager {
         }
         
         $stmt = $db->query("SELECT * FROM cpe_devices ORDER BY last_inform_time DESC LIMIT 100");
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $devices = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        
+        $devices = $this->calculateOnlineStatus($devices);
+        
+        return $devices;
+    }
+    
+    private function calculateOnlineStatus($devices) {
+        $timeout = 600;
+        if ($this->configManager) {
+            $settings = $this->configManager->getSettings();
+            $timeout = isset($settings['offline_timeout']) ? (int)$settings['offline_timeout'] : 600;
+        }
+        
+        $now = time();
+        
+        foreach ($devices as &$device) {
+            $lastInformTime = strtotime($device['last_inform_time'] ?? '');
+            if ($lastInformTime === false) {
+                $lastInformTime = $now;
+            }
+            
+            $elapsed = $now - $lastInformTime;
+            
+            if ($elapsed > $timeout) {
+                $device['status'] = 0;
+                $device['online_text'] = '离线';
+                $device['online_class'] = 'secondary';
+            } else {
+                $device['status'] = 1;
+                $device['online_text'] = '在线';
+                $device['online_class'] = 'success';
+            }
+        }
+        
+        return $devices;
     }
     
     public function getDeviceDetail($id) {
@@ -178,5 +219,36 @@ class DeviceManager {
         $stmt = $db->prepare($sql);
         $stmt->execute($params);
         return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+    
+    public function deleteDevices($ids) {
+        $db = $this->database->getDb();
+        if (!$db || empty($ids)) {
+            return ['code' => 400, 'msg' => '参数错误'];
+        }
+        
+        if (is_string($ids)) {
+            $ids = json_decode($ids, true);
+        }
+        
+        if (!is_array($ids) || empty($ids)) {
+            return ['code' => 400, 'msg' => '无效的设备ID'];
+        }
+        
+        $ids = array_map('intval', $ids);
+        $ids = array_filter($ids, function($id) { return $id > 0; });
+        
+        if (empty($ids)) {
+            return ['code' => 400, 'msg' => '无效的设备ID'];
+        }
+        
+        $placeholders = implode(',', array_fill(0, count($ids), '?'));
+        $sql = "DELETE FROM cpe_devices WHERE id IN ($placeholders)";
+        $stmt = $db->prepare($sql);
+        
+        if ($stmt->execute($ids)) {
+            return ['code' => 0, 'msg' => '删除成功', 'deleted' => $stmt->rowCount()];
+        }
+        return ['code' => 500, 'msg' => '删除失败'];
     }
 }

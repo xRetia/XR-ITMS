@@ -140,4 +140,14 @@ class Database {
     public function isSqlite() {
         return $this->isSqlite;
     }
+    
+    public function formatTimeToGMT8($timeStr) {
+        if (empty($timeStr)) {
+            return $timeStr;
+        }
+        
+        $timezone = new DateTimeZone('Asia/Shanghai');
+        $datetime = new DateTime($timeStr, $timezone);
+        return $datetime->format('Y-m-d H:i:s');
+    }
 }
