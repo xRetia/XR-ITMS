@@ -200,8 +200,8 @@ class XritmsApp extends MoeApps {
         $params = $xml->xpath('//cwmp:ParameterList/cwmp:ParameterValueStruct');
         if ($params) {
             foreach ($params as $param) {
-                $name = (string)$param->cwmp->Name;
-                $value = (string)$param->cwmp->Value;
+                $name = (string)$param->Name;
+                $value = (string)$param->Value;
                 $paramList[$name] = $value;
             }
         }
@@ -478,23 +478,27 @@ class XritmsApp extends MoeApps {
             $username = $_POST['username'];
             $password = $_POST['password'];
             
-            $stmt = $this->db->prepare("SELECT * FROM admin_users WHERE username = ? AND status = 1");
-            $stmt->execute([$username]);
-            $user = $stmt->fetch(PDO::FETCH_ASSOC);
-            
-            if ($user && password_verify($password, $user['password'])) {
-                $_SESSION['admin_user'] = $username;
-                $_SESSION['admin_role'] = $user['role'];
-                if ($this->isSqlite) {
-                    $updateStmt = $this->db->prepare("UPDATE admin_users SET last_login_time = datetime('now'), last_login_ip = ? WHERE id = ?");
-                } else {
-                    $updateStmt = $this->db->prepare("UPDATE admin_users SET last_login_time = NOW(), last_login_ip = ? WHERE id = ?");
-                }
-                $updateStmt->execute([$_SERVER['REMOTE_ADDR'] ?? '', $user['id']]);
-                header('Location: /admin');
-                exit;
+            if (!$this->db) {
+                $error_html = '<div class="alert alert-danger" role="alert">数据库连接失败</div>';
             } else {
-                $error_html = '<div class="alert alert-danger" role="alert">用户名或密码错误</div>';
+                $stmt = $this->db->prepare("SELECT * FROM admin_users WHERE username = ? AND status = 1");
+                $stmt->execute([$username]);
+                $user = $stmt->fetch(PDO::FETCH_ASSOC);
+            
+                if ($user && password_verify($password, $user['password'])) {
+                    $_SESSION['admin_user'] = $username;
+                    $_SESSION['admin_role'] = $user['role'];
+                    if ($this->isSqlite) {
+                        $updateStmt = $this->db->prepare("UPDATE admin_users SET last_login_time = datetime('now'), last_login_ip = ? WHERE id = ?");
+                    } else {
+                        $updateStmt = $this->db->prepare("UPDATE admin_users SET last_login_time = NOW(), last_login_ip = ? WHERE id = ?");
+                    }
+                    $updateStmt->execute([$_SERVER['REMOTE_ADDR'] ?? '', $user['id']]);
+                    header('Location: /admin');
+                    exit;
+                } else {
+                    $error_html = '<div class="alert alert-danger" role="alert">用户名或密码错误</div>';
+                }
             }
         } else {
             $error_html = '';
@@ -776,8 +780,8 @@ class XritmsApp extends MoeApps {
         $paramList = $xml->xpath('//cwmp:ParameterList/cwmp:ParameterValueStruct');
         if ($paramList) {
             foreach ($paramList as $param) {
-                $name = (string)$param->cwmp->Name;
-                $value = (string)$param->cwmp->Value;
+                $name = (string)$param->Name;
+                $value = (string)$param->Value;
                 $params[$name] = $value;
             }
         }
