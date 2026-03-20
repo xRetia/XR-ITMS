@@ -14,16 +14,47 @@ class CwmpHandler {
     public function handleInform() {
         $rawPost = file_get_contents('php://input');
         $soapAction = $_SERVER['HTTP_SOAPACTION'] ?? '';
-        
-        $this->database->writeLog('inform', $rawPost, 'unknown');
-        $this->database->writeLog('soapaction', 'SOAPAction: ' . $soapAction, 'unknown');
-        
-        if (strpos($rawPost, '<cwmp:Inform>') !== false) {
+        $requestUri = $_SERVER['REQUEST_URI'] ?? '';
+
+        $this->database->writeLog('debug_start', "URI: $requestUri, SOAPAction: $soapAction", 'unknown');
+        $this->database->writeLog('debug_post', $rawPost, 'unknown');
+
+        if (strpos($rawPost, '<cwmp:Inform ') !== false || strpos($rawPost, '<cwmp:Inform>') !== false) {
+            $this->database->writeLog('debug_condition', 'Entering Inform handling', 'unknown');
             $deviceData = $this->parseInform($rawPost);
             $deviceId = $this->deviceManager->saveDeviceInfo($deviceData);
-            
+
+            $ispType = $this->detectIsp($deviceData['device_info'], $deviceData['param_list']);
+            $dataModel = $this->detectDataModel($deviceData['param_list']);
+            $serialNumber = $deviceData['device_info']['serial_number'] ?? 'unknown';
+            $eventCode = $deviceData['event_code'] ?? '';
+
+            $this->database->writeLog('register_debug', "ISP: $ispType, DataModel: $dataModel, Event: $eventCode", $serialNumber);
+
+            if ($eventCode === '1 BOOTSTRAP' || strpos($eventCode, 'BOOTSTRAP') !== false) {
+                $setParams = $this->generateSetParams(
+                    array_merge($deviceData['device_info'], ['isp_type' => $ispType]),
+                    $deviceData['param_list']
+                );
+
+                $this->database->writeLog('setparam_debug', "ISP=$ispType, DataModel=$dataModel, Params=" . json_encode($setParams), $serialNumber);
+
+                if (!empty($setParams)) {
+                    $requestId = $deviceData['cwmp_id'] ?? uniqid('acs_');
+                    $responseXml = $this->generateSetParameterValuesRequest($setParams, $requestId);
+                    $this->database->writeLog('setparam_request', $responseXml, $serialNumber);
+                    header('Content-Type: text/xml; charset=utf-8');
+                    header('SOAPAction: "urn:dslforum-org:cwmp-1-0#SetParameterValues"');
+                    header('Connection: keep-alive', true);
+                    echo $responseXml;
+                    exit(0);
+                }
+            } else {
+                $this->database->writeLog('heartbeat', "Connection Request - no registration needed", $serialNumber);
+            }
+
             $responseXml = $this->generateInformResponse($deviceData['cwmp_id']);
-            
+
             header('Content-Type: text/xml; charset=utf-8');
             header('SOAPAction: ' . $soapAction);
             header('Connection: keep-alive', true);
@@ -38,26 +69,36 @@ class CwmpHandler {
     }
     
     private function parseInform($rawPost) {
+        $this->database->writeLog('parse_start', 'Starting parseInform', 'unknown');
+
         $xml = simplexml_load_string($rawPost);
         if ($xml === false) {
             $this->database->writeLog('parse_error', 'Invalid XML payload', 'unknown');
             return [
                 'device_info' => [],
                 'param_list' => [],
-                'cwmp_id' => ''
+                'cwmp_id' => '',
+                'event_code' => ''
             ];
         }
+        $this->database->writeLog('parse_xml', 'XML parsed successfully', 'unknown');
         $xml->registerXPathNamespace('cwmp', 'urn:dslforum-org:cwmp-1-0');
-        
+
         $deviceInfo = [];
         $paramList = [];
         $cwmpId = '';
-        
+        $eventCode = '';
+
         $cwmpIdNodes = $xml->xpath('//cwmp:ID');
         if ($cwmpIdNodes) {
             $cwmpId = (string)$cwmpIdNodes[0];
         }
-        
+
+        if (preg_match('/<EventCode>([^<]+)<\/EventCode>/i', $rawPost, $matches)) {
+            $eventCode = $matches[1];
+        }
+        $this->database->writeLog('parse_event', 'EventCode: ' . $eventCode, 'unknown');
+
         $params = $xml->xpath('//cwmp:ParameterList/cwmp:ParameterValueStruct');
         if ($params) {
             foreach ($params as $param) {
@@ -81,12 +122,13 @@ class CwmpHandler {
             $this->database->writeLog('parse_error', 'DeviceId not found in XML', 'unknown');
         }
         
-        $this->database->writeLog('parse_result', 'DeviceInfo: ' . json_encode($deviceInfo) . ', CWMP ID: ' . $cwmpId, $deviceInfo['serial_number'] ?? 'unknown');
-        
+        $this->database->writeLog('parse_result', 'DeviceInfo: ' . json_encode($deviceInfo) . ', CWMP ID: ' . $cwmpId . ', Event: ' . $eventCode, $deviceInfo['serial_number'] ?? 'unknown');
+
         return [
             'device_info' => $deviceInfo,
             'param_list' => $paramList,
-            'cwmp_id' => $cwmpId
+            'cwmp_id' => $cwmpId,
+            'event_code' => $eventCode
         ];
     }
     
@@ -118,7 +160,7 @@ class CwmpHandler {
             if (strpos($key, 'X_CU-COM') !== false) return 'CU';
             if (strpos($key, 'X_CMCC') !== false) return 'CMCC';
         }
-        return 'CTC';
+        return 'CMCC';
     }
     
     public function detectDataModel($paramList) {
@@ -165,10 +207,10 @@ class CwmpHandler {
     </cwmp:InformResponse>
   </SOAP-ENV:Body>
 </SOAP-ENV:Envelope>';
-        
+
         return $xml;
     }
-    
+
     public function generateSetParameterValuesRequest($params, $requestId) {
         $xml = '<?xml version="1.0" encoding="UTF-8"?>
 <soap-env:Envelope xmlns:soap-env="http://schemas.xmlsoap.org/soap/envelope/">
