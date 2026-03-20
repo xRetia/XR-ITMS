@@ -1,0 +1,182 @@
+<?php
+class DeviceManager {
+    private $database;
+    private $cwmpHandler;
+    
+    public function __construct($database) {
+        $this->database = $database;
+    }
+    
+    public function setCwmpHandler($cwmpHandler) {
+        $this->cwmpHandler = $cwmpHandler;
+    }
+    
+    public function saveDeviceInfo($deviceData) {
+        $db = $this->database->getDb();
+        if (!$db || empty($deviceData['device_info']['serial_number'])) {
+            $this->database->writeLog('save_error', 'DB or SN empty: db=' . ($db ? 'ok' : 'null') . ', sn=' . ($deviceData['device_info']['serial_number'] ?? 'empty'), 'unknown');
+            return 0;
+        }
+        
+        $this->database->writeLog('save_device', 'Starting save for: ' . json_encode($deviceData['device_info']), $deviceData['device_info']['serial_number']);
+        
+        $ispType = $this->cwmpHandler->detectIsp($deviceData['device_info'], $deviceData['param_list']);
+        $dataModel = $this->cwmpHandler->detectDataModel($deviceData['param_list']);
+        
+        $timeExpr = $this->database->isSqlite() ? "datetime('now')" : "NOW()";
+        
+        $checkSql = "SELECT id FROM cpe_devices WHERE serial_number = :serial_number";
+        $stmt = $db->prepare($checkSql);
+        $stmt->execute([':serial_number' => $deviceData['device_info']['serial_number']]);
+        $exists = $stmt->fetch();
+        
+        if ($exists) {
+            $sql = "UPDATE cpe_devices SET 
+                    manufacturer = :manufacturer, 
+                    product_class = :product_class, 
+                    oui = :oui,
+                    isp_type = :isp_type,
+                    data_model = :data_model,
+                    last_inform_time = $timeExpr,
+                    ip_address = :ip_address,
+                    status = 1
+                    WHERE serial_number = :serial_number";
+        } else {
+            $sql = "INSERT INTO cpe_devices (serial_number, manufacturer, product_class, oui, isp_type, data_model, last_inform_time, ip_address, status) 
+                    VALUES (:serial_number, :manufacturer, :product_class, :oui, :isp_type, :data_model, $timeExpr, :ip_address, 1)";
+        }
+        
+        $stmt = $db->prepare($sql);
+        $stmt->execute([
+            ':serial_number' => $deviceData['device_info']['serial_number'] ?? '',
+            ':manufacturer' => $deviceData['device_info']['manufacturer'] ?? '',
+            ':product_class' => $deviceData['device_info']['product_class'] ?? '',
+            ':oui' => $deviceData['device_info']['oui'] ?? '',
+            ':isp_type' => $ispType,
+            ':data_model' => $dataModel,
+            ':ip_address' => $_SERVER['REMOTE_ADDR'] ?? ''
+        ]);
+        
+        return $db->lastInsertId();
+    }
+    
+    public function getStats() {
+        $db = $this->database->getDb();
+        if (!$db) {
+            return ['total' => 0, 'online' => 0, 'registered' => 0];
+        }
+        
+        $stmt = $db->query("SELECT 
+            COUNT(*) as total,
+            SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END) as online,
+            SUM(CASE WHEN status = 2 THEN 1 ELSE 0 END) as registered
+            FROM cpe_devices");
+        $result = $stmt->fetch(PDO::FETCH_ASSOC);
+        
+        return [
+            'total' => (int)($result['total'] ?? 0),
+            'online' => (int)($result['online'] ?? 0),
+            'registered' => (int)($result['registered'] ?? 0)
+        ];
+    }
+    
+    public function getDevices() {
+        $db = $this->database->getDb();
+        if (!$db) {
+            return [];
+        }
+        
+        $stmt = $db->query("SELECT * FROM cpe_devices ORDER BY last_inform_time DESC LIMIT 100");
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+    
+    public function getDeviceDetail($id) {
+        $db = $this->database->getDb();
+        if (!$db) {
+            return null;
+        }
+        
+        $id = intval($id);
+        if ($id <= 0) {
+            return null;
+        }
+        
+        $stmt = $db->prepare("SELECT * FROM cpe_devices WHERE id = ?");
+        $stmt->execute([$id]);
+        return $stmt->fetch(PDO::FETCH_ASSOC);
+    }
+    
+    public function getDeviceParams($serialNumber) {
+        $db = $this->database->getDb();
+        if (!$db) {
+            return [];
+        }
+        
+        if (empty($serialNumber)) {
+            return [];
+        }
+        
+        $stmt = $db->prepare("SELECT content FROM cpe_logs WHERE serial_number = ? AND log_type = 'inform' ORDER BY created_at DESC LIMIT 1");
+        $stmt->execute([$serialNumber]);
+        $log = $stmt->fetch(PDO::FETCH_ASSOC);
+        
+        if (!$log) {
+            return [];
+        }
+        
+        $xml = simplexml_load_string($log['content']);
+        if (!$xml) {
+            return [];
+        }
+        
+        $xml->registerXPathNamespace('cwmp', 'urn:dslforum-org:cwmp-1-0');
+        $params = [];
+        
+        $paramList = $xml->xpath('//cwmp:ParameterList/cwmp:ParameterValueStruct');
+        if ($paramList) {
+            foreach ($paramList as $param) {
+                $name = (string)$param->Name;
+                $value = (string)$param->Value;
+                $params[$name] = $value;
+            }
+        }
+        
+        return $params;
+    }
+    
+    public function getDevicesByFilter($ispType = '', $manufacturer = '', $status = '', $serialNumber = '') {
+        $db = $this->database->getDb();
+        if (!$db) {
+            return [];
+        }
+        
+        $sql = "SELECT * FROM cpe_devices WHERE 1=1";
+        $params = [];
+        
+        if (!empty($ispType)) {
+            $sql .= " AND isp_type = ?";
+            $params[] = $ispType;
+        }
+        
+        if (!empty($manufacturer)) {
+            $sql .= " AND manufacturer = ?";
+            $params[] = $manufacturer;
+        }
+        
+        if ($status !== '') {
+            $sql .= " AND status = ?";
+            $params[] = intval($status);
+        }
+        
+        if (!empty($serialNumber)) {
+            $sql .= " AND serial_number LIKE ?";
+            $params[] = '%' . $serialNumber . '%';
+        }
+        
+        $sql .= " ORDER BY last_inform_time DESC LIMIT 100";
+        
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+}

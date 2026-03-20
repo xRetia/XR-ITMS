@@ -7,10 +7,10 @@ $MoeRouter->R('/admin/api', 'XritmsApp@AdminApi');
 $MoeRouter->R('/admin', 'XritmsApp@Admin');
 $MoeRouter->R('/admin/login', 'XritmsApp@AdminLogin');
 $MoeRouter->R('/admin/logout', 'XritmsApp@AdminLogout');
-$MoeRouter->R('/admin/devices', 'XritmsApp@Admin');
-$MoeRouter->R('/admin/templates', 'XritmsApp@Admin');
-$MoeRouter->R('/admin/tasks', 'XritmsApp@Admin');
-$MoeRouter->R('/admin/logs', 'XritmsApp@Admin');
+$MoeRouter->R('/admin/devices', 'XritmsApp@AdminDevices');
+$MoeRouter->R('/admin/templates', 'XritmsApp@AdminTemplates');
+$MoeRouter->R('/admin/tasks', 'XritmsApp@AdminTasks');
+$MoeRouter->R('/admin/logs', 'XritmsApp@AdminLogs');
 
 $MoeRouter->H([
     "hostname-a.example.com",
