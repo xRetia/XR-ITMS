@@ -140,14 +140,24 @@ class XritmsApp extends MoeApps {
         $soapAction = $_SERVER['HTTP_SOAPACTION'] ?? '';
         
         $this->writeLog('inform', $rawPost, 'unknown');
+        $this->writeLog('soapaction', 'SOAPAction: ' . $soapAction, 'unknown');
         
-        switch (trim($soapAction, '"')) {
-            case 'urn:dslforum-org:cwmp-1-0#Inform':
-                return $this->handleInform($rawPost);
-            case 'urn:dslforum-org:cwmp-1-0#SetParameterValuesResponse':
-                return $this->handleSetParameterValuesResponse($rawPost);
-            default:
-                return $this->emptyResponse();
+        if (strpos($rawPost, '<cwmp:Inform>') !== false) {
+            $deviceData = $this->parseInform($rawPost);
+            $deviceId = $this->saveDeviceInfo($deviceData);
+            
+            $responseXml = $this->generateInformResponse($deviceData['cwmp_id']);
+            
+            header('Content-Type: text/xml; charset=utf-8');
+            header('SOAPAction: ' . $soapAction);
+            header('Connection: keep-alive', true);
+            echo $responseXml;
+            exit(0);
+        } elseif (trim($soapAction, '"') === 'urn:dslforum-org:cwmp-1-0#SetParameterValuesResponse') {
+            $this->writeLog('response', $rawPost, 'unknown');
+            $this->emptyResponse();
+        } else {
+            $this->emptyResponse();
         }
     }
     
@@ -155,8 +165,7 @@ class XritmsApp extends MoeApps {
         $deviceData = $this->parseInform($rawPost);
         $deviceId = $this->saveDeviceInfo($deviceData);
         
-        $setParams = $this->generateSetParams($deviceData['device_info'], $deviceData['param_list']);
-        $responseXml = $this->generateSetParameterValuesRequest($setParams, uniqid('acs_'));
+        $responseXml = $this->generateInformResponse(uniqid('acs_'));
         
         header('Content-Type: text/xml; charset=utf-8');
         $this->directshow($responseXml);
@@ -173,13 +182,20 @@ class XritmsApp extends MoeApps {
             $this->writeLog('parse_error', 'Invalid XML payload', 'unknown');
             return [
                 'device_info' => [],
-                'param_list' => []
+                'param_list' => [],
+                'cwmp_id' => ''
             ];
         }
         $xml->registerXPathNamespace('cwmp', 'urn:dslforum-org:cwmp-1-0');
         
         $deviceInfo = [];
         $paramList = [];
+        $cwmpId = '';
+        
+        $cwmpIdNodes = $xml->xpath('//cwmp:ID');
+        if ($cwmpIdNodes) {
+            $cwmpId = (string)$cwmpIdNodes[0];
+        }
         
         $params = $xml->xpath('//cwmp:ParameterList/cwmp:ParameterValueStruct');
         if ($params) {
@@ -204,11 +220,12 @@ class XritmsApp extends MoeApps {
             $this->writeLog('parse_error', 'DeviceId not found in XML', 'unknown');
         }
         
-        $this->writeLog('parse_result', 'DeviceInfo: ' . json_encode($deviceInfo), $deviceInfo['serial_number'] ?? 'unknown');
+        $this->writeLog('parse_result', 'DeviceInfo: ' . json_encode($deviceInfo) . ', CWMP ID: ' . $cwmpId, $deviceInfo['serial_number'] ?? 'unknown');
         
         return [
             'device_info' => $deviceInfo,
-            'param_list' => $paramList
+            'param_list' => $paramList,
+            'cwmp_id' => $cwmpId
         ];
     }
     
@@ -321,6 +338,22 @@ class XritmsApp extends MoeApps {
         }
         
         return $templateGroup['*'] ?? [];
+    }
+    
+    private function generateInformResponse($requestId) {
+        $xml = '<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/" xmlns:SOAP-ENC="http://schemas.xmlsoap.org/soap/encoding/" xmlns:cwmp="urn:dslforum-org:cwmp-1-0" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <SOAP-ENV:Header>
+    <cwmp:ID SOAP-ENV:mustUnderstand="1">' . $requestId . '</cwmp:ID>
+    <cwmp:NoMoreRequests>1</cwmp:NoMoreRequests>
+  </SOAP-ENV:Header>
+  <SOAP-ENV:Body>
+    <cwmp:InformResponse>
+      <MaxEnvelopes>1</MaxEnvelopes>
+    </cwmp:InformResponse>
+  </SOAP-ENV:Body>
+</SOAP-ENV:Envelope>';
+        
+        return $xml;
     }
     
     private function generateSetParameterValuesRequest($params, $requestId) {
