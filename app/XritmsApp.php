@@ -1,7 +1,8 @@
-<?php
+﻿<?php
 class XritmsApp extends MoeApps {
 
     private $db;
+    private $isSqlite = false;
     
     public function __construct() {
         $this->initDatabase();
@@ -66,11 +67,13 @@ class XritmsApp extends MoeApps {
         
         $this->db->exec("CREATE TABLE IF NOT EXISTS task_queue (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            serial_number TEXT NOT NULL,
+            task_name TEXT NOT NULL,
             task_type TEXT NOT NULL,
+            device_ids TEXT NOT NULL,
             task_params TEXT,
-            status TEXT DEFAULT 'pending',
-            result TEXT,
+            task_status TEXT DEFAULT 'pending',
+            success_count INTEGER DEFAULT 0,
+            fail_count INTEGER DEFAULT 0,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP
         )");
@@ -79,7 +82,7 @@ class XritmsApp extends MoeApps {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             serial_number TEXT,
             log_type TEXT,
-            log_content TEXT,
+            content TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )");
         
@@ -87,10 +90,45 @@ class XritmsApp extends MoeApps {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT UNIQUE NOT NULL,
             password TEXT NOT NULL,
+            role TEXT DEFAULT 'operator',
+            status INTEGER DEFAULT 1,
+            last_login_time TEXT,
+            last_login_ip TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )");
+
+        // Lightweight schema migrations for existing SQLite databases.
+        $this->ensureSqliteColumn('task_queue', 'task_name', "TEXT NOT NULL DEFAULT ''");
+        $this->ensureSqliteColumn('task_queue', 'device_ids', "TEXT NOT NULL DEFAULT '[]'");
+        $this->ensureSqliteColumn('task_queue', 'task_status', "TEXT DEFAULT 'pending'");
+        $this->ensureSqliteColumn('task_queue', 'success_count', "INTEGER DEFAULT 0");
+        $this->ensureSqliteColumn('task_queue', 'fail_count', "INTEGER DEFAULT 0");
+        $this->ensureSqliteColumn('cpe_logs', 'content', "TEXT");
+        $this->ensureSqliteColumn('admin_users', 'role', "TEXT DEFAULT 'operator'");
+        $this->ensureSqliteColumn('admin_users', 'status', "INTEGER DEFAULT 1");
+        $this->ensureSqliteColumn('admin_users', 'last_login_time', "TEXT");
+        $this->ensureSqliteColumn('admin_users', 'last_login_ip', "TEXT");
     }
-    
+
+    private function ensureSqliteColumn($tableName, $columnName, $columnDefinition) {
+        if (!$this->isSqlite || !$this->db) {
+            return;
+        }
+
+        $stmt = $this->db->query("PRAGMA table_info($tableName)");
+        $exists = false;
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $column) {
+            if (($column['name'] ?? '') === $columnName) {
+                $exists = true;
+                break;
+            }
+        }
+
+        if (!$exists) {
+            $this->db->exec("ALTER TABLE $tableName ADD COLUMN $columnName $columnDefinition");
+        }
+    }
+
     private function writeLog($type, $content, $serialNumber = 'unknown') {
         $logFile = E('MOEFRAME_STORAGE') . '/xritms/cpe_' . date('Ymd') . '.log';
         $logEntry = date('Y-m-d H:i:s') . ' [' . $type . '] ' . $serialNumber . ': ' . $content . "\n";
@@ -131,6 +169,13 @@ class XritmsApp extends MoeApps {
     
     private function parseInform($rawPost) {
         $xml = simplexml_load_string($rawPost);
+        if ($xml === false) {
+            $this->writeLog('parse_error', 'Invalid XML payload', 'unknown');
+            return [
+                'device_info' => [],
+                'param_list' => []
+            ];
+        }
         $xml->registerXPathNamespace('cwmp', 'urn:dslforum-org:cwmp-1-0');
         
         $deviceInfo = [];
@@ -232,7 +277,7 @@ class XritmsApp extends MoeApps {
     }
     
     private function generateSetParams($deviceInfo, $paramList) {
-        $isp = $deviceInfo['isp_type'] ?? 'CTC';
+        $isp = $deviceInfo['isp_type'] ?? $this->detectIsp($deviceInfo, $paramList);
         $manufacturer = $deviceInfo['manufacturer'] ?? '';
         
         $template = $this->matchParameterTemplate($isp, $manufacturer, $paramList);
@@ -391,7 +436,7 @@ class XritmsApp extends MoeApps {
                 $this->json($this->changePassword());
                 break;
             default:
-                $this->json(['code' => 404, 'msg' => '未知操作']);
+                $this->json(['code' => 404, 'msg' => '未找到操作']);
         }
     }
     
@@ -407,8 +452,12 @@ class XritmsApp extends MoeApps {
             if ($user && password_verify($password, $user['password'])) {
                 $_SESSION['admin_user'] = $username;
                 $_SESSION['admin_role'] = $user['role'];
-                $updateStmt = $this->db->prepare("UPDATE admin_users SET last_login_time = datetime('now') WHERE id = ?");
-                $updateStmt->execute([$user['id']]);
+                if ($this->isSqlite) {
+                    $updateStmt = $this->db->prepare("UPDATE admin_users SET last_login_time = datetime('now'), last_login_ip = ? WHERE id = ?");
+                } else {
+                    $updateStmt = $this->db->prepare("UPDATE admin_users SET last_login_time = NOW(), last_login_ip = ? WHERE id = ?");
+                }
+                $updateStmt->execute([$_SERVER['REMOTE_ADDR'] ?? '', $user['id']]);
                 header('Location: /admin');
                 exit;
             } else {
@@ -447,7 +496,7 @@ class XritmsApp extends MoeApps {
                 } elseif ($device['status'] == 1) {
                     $status_badge = '<span class="badge bg-success">在线</span>';
                 } else {
-                    $status_badge = '<span class="badge bg-primary">已注册</span>';
+                    $status_badge = '<span class="badge bg-primary">已启用</span>';
                 }
                 
                 $device_rows .= '<tr>';
@@ -590,7 +639,7 @@ class XritmsApp extends MoeApps {
         }
         
         $this->viewrender('admin/logs', [
-            'title' => '日志审计 - XR-ITMS',
+            'title' => '日志统计 - XR-ITMS',
             'log_rows' => $log_rows
         ]);
     }
@@ -781,12 +830,12 @@ class XritmsApp extends MoeApps {
         $description = trim($_POST['description'] ?? '');
         
         if (empty($templateName) || empty($isp)) {
-            return ['code' => 400, 'msg' => '模板名称和运营商不能为空'];
+            return ['code' => 400, 'msg' => '模板名称和制造商不能为空'];
         }
         
         $registerNodes = json_decode($registerNodesJson, true);
         if (json_last_error() !== JSON_ERROR_NONE) {
-            return ['code' => 400, 'msg' => '注册节点JSON格式错误'];
+            return ['code' => 400, 'msg' => '注册点JSON格式错误'];
         }
         
         if ($isDefault) {
@@ -884,12 +933,12 @@ class XritmsApp extends MoeApps {
         
         $deviceIds = json_decode($deviceIdsJson, true);
         if (!is_array($deviceIds) || count($deviceIds) == 0) {
-            return ['code' => 400, 'msg' => '请选择至少一个设备'];
+            return ['code' => 400, 'msg' => '请选择至少一个设置'];
         }
         
         $validTypes = ['reboot', 'set_password', 'set_params', 'firmware_upgrade'];
         if (!in_array($taskType, $validTypes)) {
-            return ['code' => 400, 'msg' => '无效的任务类型'];
+            return ['code' => 400, 'msg' => '无效的操作类型'];
         }
         
         $sql = "INSERT INTO task_queue (task_name, task_type, device_ids, task_params, task_status) 
@@ -1155,6 +1204,7 @@ class XritmsApp extends MoeApps {
     }
 }
 
+
 $fullParameterMap = [
     'CTC' => [
         'TR098' => [
@@ -1265,3 +1315,10 @@ $fullParameterMap = [
         ]
     ]
 ];
+
+
+
+
+
+
+

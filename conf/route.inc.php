@@ -1,6 +1,7 @@
 <?php
  
 $MoeRouter->R('/ACS', 'XritmsApp@Inform');
+$MoeRouter->R('/acs', 'XritmsApp@Inform');
 $MoeRouter->R('/admin/api', 'XritmsApp@AdminApi');
 
 $MoeRouter->R('/admin', 'XritmsApp@Admin');
