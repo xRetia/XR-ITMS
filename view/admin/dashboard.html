@@ -730,6 +730,96 @@
             border-bottom: 1px solid var(--gray-200);
         }
 
+        .settings-section {
+            background: var(--gray-50);
+            border: 1px solid var(--gray-200);
+            border-radius: 12px;
+            padding: 20px 24px;
+            margin-bottom: 20px;
+        }
+
+        .settings-section:last-child {
+            margin-bottom: 0;
+        }
+
+        .settings-section-title {
+            font-size: 15px;
+            font-weight: 600;
+            color: var(--gray-800);
+            margin-bottom: 16px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .settings-section-title i {
+            color: var(--primary-blue);
+            font-size: 18px;
+        }
+
+        .settings-section-desc {
+            font-size: 13px;
+            color: var(--gray-500);
+            margin-bottom: 16px;
+            line-height: 1.5;
+        }
+
+        .settings-row {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+            gap: 16px 24px;
+        }
+
+        .settings-row.cols-3 {
+            grid-template-columns: repeat(3, 1fr);
+        }
+
+        .settings-row.cols-2 {
+            grid-template-columns: repeat(2, 1fr);
+        }
+
+        .settings-field {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .settings-field.full-width {
+            grid-column: 1 / -1;
+        }
+
+        .settings-checkbox-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 24px 40px;
+        }
+
+        .settings-checkbox-row .form-check {
+            margin-bottom: 0;
+        }
+
+        .settings-actions {
+            margin-top: 24px;
+            padding-top: 20px;
+            border-top: 1px solid var(--gray-200);
+            display: flex;
+            gap: 12px;
+        }
+
+        @media (max-width: 992px) {
+            .settings-row.cols-3 {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        @media (max-width: 768px) {
+            .settings-row,
+            .settings-row.cols-2,
+            .settings-row.cols-3 {
+                grid-template-columns: 1fr;
+            }
+        }
+
         /* Small Text */
         .text-muted {
             color: var(--gray-500) !important;
@@ -1316,132 +1406,133 @@
                                 <div class="tab-content mt-4" id="settingsTabContent">
                                     <div class="tab-pane fade show active" id="basic" role="tabpanel">
                                         <form @submit.prevent="saveSettings">
-                                            <h6 class="card-title">ACS服务器配置</h6>
-                                            <div class="row">
-                                                <div class="col-md-6">
-                                                    <div class="mb-3">
+                                            <div class="settings-section">
+                                                <div class="settings-section-title">
+                                                    <i class="bi bi-server"></i>
+                                                    ACS服务器配置
+                                                </div>
+                                                <div class="settings-row">
+                                                    <div class="settings-field">
                                                         <label class="form-label">ACS URL</label>
                                                         <input type="text" class="form-control" v-model="settings.acs_url" placeholder="自动获取当前服务器地址">
                                                     </div>
-                                                </div>
-                                                <div class="col-md-6">
-                                                    <div class="mb-3 form-check mt-4">
-                                                        <input type="checkbox" class="form-check-input" id="acs_auth_enabled" v-model="settings.acs_auth_enabled">
-                                                        <label class="form-check-label" for="acs_auth_enabled">启用 ACS 认证（CPE 连接 ACS 时需验证）</label>
+                                                    <div class="settings-field">
+                                                        <label class="form-label">&nbsp;</label>
+                                                        <div class="form-check">
+                                                            <input type="checkbox" class="form-check-input" id="acs_auth_enabled" v-model="settings.acs_auth_enabled">
+                                                            <label class="form-check-label" for="acs_auth_enabled">启用 ACS 认证（CPE 连接 ACS 时需验证）</label>
+                                                        </div>
                                                     </div>
                                                 </div>
-                                            </div>
-                                            <div class="row">
-                                                <div class="col-md-6">
-                                                    <div class="mb-3">
+                                                <div class="settings-row">
+                                                    <div class="settings-field">
                                                         <label class="form-label">ACS认证用户名</label>
                                                         <input type="text" class="form-control" v-model="settings.acs_username" placeholder="默认: xritms">
                                                     </div>
-                                                </div>
-                                                <div class="col-md-6">
-                                                    <div class="mb-3">
+                                                    <div class="settings-field">
                                                         <label class="form-label">ACS认证密码</label>
                                                         <input type="password" class="form-control" v-model="settings.acs_password" placeholder="默认: xritms">
                                                     </div>
                                                 </div>
                                             </div>
 
-                                            <hr>
-
-                                            <h6 class="card-title">连接请求认证（反向认证）</h6>
-                                            <p class="text-muted small mb-3">ACS 主动连接 CPE 时使用的认证凭据，首次注册时下发给设备。如需按运营商区分，请在参数模板中配置。</p>
-                                            <div class="row">
-                                                <div class="col-md-6">
-                                                    <div class="mb-3">
+                                            <div class="settings-section">
+                                                <div class="settings-section-title">
+                                                    <i class="bi bi-shield-lock"></i>
+                                                    连接请求认证（反向认证）
+                                                </div>
+                                                <p class="settings-section-desc">ACS 主动连接 CPE 时使用的认证凭据，首次注册时下发给设备。如需按运营商区分，请在参数模板中配置。</p>
+                                                <div class="settings-row">
+                                                    <div class="settings-field">
                                                         <label class="form-label">连接请求用户名</label>
                                                         <input type="text" class="form-control" v-model="settings.connection_request_username" placeholder="默认: RMS">
                                                     </div>
-                                                </div>
-                                                <div class="col-md-6">
-                                                    <div class="mb-3">
+                                                    <div class="settings-field">
                                                         <label class="form-label">连接请求密码</label>
                                                         <input type="password" class="form-control" v-model="settings.connection_request_password" placeholder="默认: RMS">
                                                     </div>
                                                 </div>
                                             </div>
 
-                                            <hr>
-
-                                            <h6 class="card-title">默认超级密码</h6>
-                                            <div class="row">
-                                                <div class="col-md-4">
-                                                    <div class="mb-3">
+                                            <div class="settings-section">
+                                                <div class="settings-section-title">
+                                                    <i class="bi bi-key"></i>
+                                                    默认超级密码
+                                                </div>
+                                                <div class="settings-row cols-3">
+                                                    <div class="settings-field">
                                                         <label class="form-label">电信默认密码</label>
                                                         <input type="text" class="form-control" v-model="settings.default_password_ctc">
                                                     </div>
-                                                </div>
-                                                <div class="col-md-4">
-                                                    <div class="mb-3">
+                                                    <div class="settings-field">
                                                         <label class="form-label">联通默认密码</label>
                                                         <input type="text" class="form-control" v-model="settings.default_password_cu">
                                                     </div>
-                                                </div>
-                                                <div class="col-md-4">
-                                                    <div class="mb-3">
+                                                    <div class="settings-field">
                                                         <label class="form-label">移动默认密码</label>
                                                         <input type="text" class="form-control" v-model="settings.default_password_cmcc">
                                                     </div>
                                                 </div>
                                             </div>
 
-                                            <hr>
-
-                                            <h6 class="card-title">功能选项</h6>
-                                            <div class="row">
-                                                <div class="col-md-6">
-                                                    <div class="mb-3 form-check">
+                                            <div class="settings-section">
+                                                <div class="settings-section-title">
+                                                    <i class="bi bi-sliders"></i>
+                                                    功能选项
+                                                </div>
+                                                <div class="settings-checkbox-row">
+                                                    <div class="form-check">
                                                         <input type="checkbox" class="form-check-input" id="auto_register" v-model="settings.auto_register">
                                                         <label class="form-check-label" for="auto_register">设备自动注册</label>
                                                     </div>
-                                                </div>
-                                                <div class="col-md-6">
-                                                    <div class="mb-3 form-check">
+                                                    <div class="form-check">
                                                         <input type="checkbox" class="form-check-input" id="prevent_redirect" v-model="settings.prevent_redirect">
                                                         <label class="form-check-label" for="prevent_redirect">防止设备切回运营商平台</label>
                                                     </div>
                                                 </div>
+                                                <div class="settings-row" style="margin-top: 16px;">
+                                                    <div class="settings-field" style="max-width: 300px;">
+                                                        <label class="form-label">设备离线超时时间（秒）</label>
+                                                        <input type="number" class="form-control" v-model="settings.offline_timeout" min="60" max="86400" step="60">
+                                                        <small class="text-muted">设备超过此时间未上报则视为离线，默认600秒</small>
+                                                    </div>
+                                                </div>
                                             </div>
-                                            <div class="mb-3">
-                                                <label class="form-label">设备离线超时时间（秒）</label>
-                                                <input type="number" class="form-control" v-model="settings.offline_timeout" min="60" max="86400" step="60" style="width: 200px;">
-                                                <small class="text-muted">设备超过此时间未上报则视为离线，默认600秒</small>
+
+                                            <div class="settings-actions">
+                                                <button type="submit" class="btn btn-primary">
+                                                    <i class="bi bi-check-lg"></i> 保存设置
+                                                </button>
                                             </div>
-                                            <button type="submit" class="btn btn-primary">
-                                                <i class="bi bi-check-lg"></i> 保存设置
-                                            </button>
                                         </form>
                                     </div>
                                     <div class="tab-pane fade" id="password" role="tabpanel">
                                         <form @submit.prevent="changePassword">
-                                            <h6 class="card-title">修改登录密码</h6>
-                                            <div class="row">
-                                                <div class="col-md-4">
-                                                    <div class="mb-3">
+                                            <div class="settings-section">
+                                                <div class="settings-section-title">
+                                                    <i class="bi bi-lock"></i>
+                                                    修改登录密码
+                                                </div>
+                                                <div class="settings-row cols-3">
+                                                    <div class="settings-field">
                                                         <label class="form-label">原密码</label>
                                                         <input type="password" class="form-control" v-model="password.old_password" required>
                                                     </div>
-                                                </div>
-                                                <div class="col-md-4">
-                                                    <div class="mb-3">
+                                                    <div class="settings-field">
                                                         <label class="form-label">新密码</label>
                                                         <input type="password" class="form-control" v-model="password.new_password" required minlength="6">
                                                     </div>
-                                                </div>
-                                                <div class="col-md-4">
-                                                    <div class="mb-3">
+                                                    <div class="settings-field">
                                                         <label class="form-label">确认新密码</label>
                                                         <input type="password" class="form-control" v-model="password.confirm_password" required minlength="6">
                                                     </div>
                                                 </div>
                                             </div>
-                                            <button type="submit" class="btn btn-primary">
-                                                <i class="bi bi-check-lg"></i> 修改密码
-                                            </button>
+                                            <div class="settings-actions">
+                                                <button type="submit" class="btn btn-primary">
+                                                    <i class="bi bi-check-lg"></i> 修改密码
+                                                </button>
+                                            </div>
                                         </form>
                                     </div>
                                 </div>
