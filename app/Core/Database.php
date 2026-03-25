@@ -15,7 +15,9 @@ class Database {
         
         try {
             if ($this->isSqlite) {
-                $dsn = "sqlite:" . $dbConfig['database'];
+                $dbPath = $dbConfig['database'];
+                $this->ensureSqliteDirectory($dbPath);
+                $dsn = "sqlite:" . $dbPath;
                 $this->db = new PDO($dsn);
                 $this->db->exec("PRAGMA foreign_keys = ON;");
                 $this->initSqliteTables();
@@ -27,6 +29,21 @@ class Database {
         } catch (PDOException $e) {
             $this->writeLog('database_error', $e->getMessage());
         }
+    }
+
+    private function ensureSqliteDirectory($dbPath) {
+        $dir = dirname($dbPath);
+        if (!is_dir($dir)) {
+            if (!@mkdir($dir, 0755, true)) {
+                $this->writeLog('database_error', "无法创建数据库目录: {$dir}");
+                return false;
+            }
+        }
+        if (!is_writable($dir)) {
+            $this->writeLog('database_error', "数据库目录不可写: {$dir}");
+            return false;
+        }
+        return true;
     }
     
     private function initSqliteTables() {
