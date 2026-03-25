@@ -3,12 +3,13 @@
  * Moe PHP Framework Loader
  * unstable version
  */
- 
+
 // Turn off all error reporting temporarily
 error_reporting(0);
 ini_set('display_errors', 0);
 
 ini_set('session.save_path', dirname(__DIR__) . '/storage/tmp');
+date_default_timezone_set('Asia/Shanghai');
 session_start();
 
 // Load Libraries

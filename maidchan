@@ -16,6 +16,8 @@ if (php_sapi_name() !== 'cli') {
     die("This script must be run in CLI mode\n");
 }
 
+date_default_timezone_set('Asia/Shanghai');
+
 // Define project root directory constants
 define('PROJECT_ROOT', dirname(__FILE__));
 define('PUBLIC_DIR', PROJECT_ROOT . '/public');

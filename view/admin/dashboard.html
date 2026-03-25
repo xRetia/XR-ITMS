@@ -322,6 +322,11 @@
                                                     <input type="checkbox" class="form-check-input" id="prevent_redirect" v-model="settings.prevent_redirect">
                                                     <label class="form-check-label" for="prevent_redirect">防止设备切回运营商平台</label>
                                                 </div>
+                                                <div class="mb-3">
+                                                    <label class="form-label">设备离线超时时间（秒）</label>
+                                                    <input type="number" class="form-control" v-model="settings.offline_timeout" min="60" max="86400" step="60">
+                                                    <small class="text-muted">设备超过此时间未上报则视为离线，默认600秒</small>
+                                                </div>
                                                 <button type="submit" class="btn btn-primary">保存设置</button>
                                             </form>
                                         </div>
@@ -798,6 +803,7 @@
                     formData.append('default_password_cmcc', settings.value.default_password_cmcc || 'aDm8H%MdA');
                     formData.append('auto_register', settings.value.auto_register ? 1 : 0);
                     formData.append('prevent_redirect', settings.value.prevent_redirect ? 1 : 0);
+                    formData.append('offline_timeout', settings.value.offline_timeout || 600);
 
                     fetch('/admin/api?action=settings_save', { method: 'POST', body: formData })
                         .then(r => r.json())

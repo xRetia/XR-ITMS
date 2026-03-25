@@ -33,7 +33,8 @@ class ConfigManager {
             'default_password_cu' => trim($data['default_password_cu'] ?? 'CUAdmin'),
             'default_password_cmcc' => trim($data['default_password_cmcc'] ?? 'aDm8H%MdA'),
             'auto_register' => isset($data['auto_register']) ? '1' : '0',
-            'prevent_redirect' => isset($data['prevent_redirect']) ? '1' : '0'
+            'prevent_redirect' => isset($data['prevent_redirect']) ? '1' : '0',
+            'offline_timeout' => isset($data['offline_timeout']) ? max(60, intval($data['offline_timeout'])) : 600
         ];
         
         $dir = dirname($settingsFile);
