@@ -145,9 +145,15 @@ class Database {
         if (empty($timeStr)) {
             return $timeStr;
         }
-        
-        $timezone = new DateTimeZone('Asia/Shanghai');
-        $datetime = new DateTime($timeStr, $timezone);
-        return $datetime->format('Y-m-d H:i:s');
+
+        try {
+            $utcTimezone = new DateTimeZone('UTC');
+            $shanghaiTimezone = new DateTimeZone('Asia/Shanghai');
+            $datetime = new DateTime($timeStr, $utcTimezone);
+            $datetime->setTimezone($shanghaiTimezone);
+            return $datetime->format('Y-m-d H:i:s');
+        } catch (Exception $e) {
+            return $timeStr;
+        }
     }
 }

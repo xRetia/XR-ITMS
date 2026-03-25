@@ -23,6 +23,7 @@ class CwmpHandler {
             $this->database->writeLog('debug_condition', 'Entering Inform handling', 'unknown');
             $deviceData = $this->parseInform($rawPost);
             $deviceId = $this->deviceManager->saveDeviceInfo($deviceData);
+            $this->database->writeLog('inform', $rawPost, $deviceData['device_info']['serial_number'] ?? 'unknown');
 
             $ispType = $this->detectIsp($deviceData['device_info'], $deviceData['param_list']);
             $dataModel = $this->detectDataModel($deviceData['param_list']);

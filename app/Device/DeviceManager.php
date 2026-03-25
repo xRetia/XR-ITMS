@@ -29,6 +29,21 @@ class DeviceManager {
         $ispType = $this->cwmpHandler->detectIsp($deviceData['device_info'], $deviceData['param_list']);
         $dataModel = $this->cwmpHandler->detectDataModel($deviceData['param_list']);
         
+        $softwareVersion = $this->extractParamValue($deviceData['param_list'], [
+            'InternetGatewayDevice.DeviceInfo.SoftwareVersion',
+            'Device.DeviceInfo.SoftwareVersion'
+        ]);
+        
+        $hardwareVersion = $this->extractParamValue($deviceData['param_list'], [
+            'InternetGatewayDevice.DeviceInfo.HardwareVersion',
+            'Device.DeviceInfo.HardwareVersion'
+        ]);
+        
+        $connectionRequestUrl = $this->extractParamValue($deviceData['param_list'], [
+            'InternetGatewayDevice.ManagementServer.ConnectionRequestURL',
+            'Device.ManagementServer.ConnectionRequestURL'
+        ]);
+        
         $timeExpr = $this->database->isSqlite() ? "datetime('now')" : "NOW()";
         
         $checkSql = "SELECT id FROM cpe_devices WHERE serial_number = :serial_number";
@@ -43,13 +58,16 @@ class DeviceManager {
                     oui = :oui,
                     isp_type = :isp_type,
                     data_model = :data_model,
+                    software_version = :software_version,
+                    hardware_version = :hardware_version,
+                    connection_request_url = :connection_request_url,
                     last_inform_time = $timeExpr,
                     ip_address = :ip_address,
                     status = 1
                     WHERE serial_number = :serial_number";
         } else {
-            $sql = "INSERT INTO cpe_devices (serial_number, manufacturer, product_class, oui, isp_type, data_model, last_inform_time, ip_address, status) 
-                    VALUES (:serial_number, :manufacturer, :product_class, :oui, :isp_type, :data_model, $timeExpr, :ip_address, 1)";
+            $sql = "INSERT INTO cpe_devices (serial_number, manufacturer, product_class, oui, isp_type, data_model, software_version, hardware_version, connection_request_url, last_inform_time, ip_address, status) 
+                    VALUES (:serial_number, :manufacturer, :product_class, :oui, :isp_type, :data_model, :software_version, :hardware_version, :connection_request_url, $timeExpr, :ip_address, 1)";
         }
         
         $stmt = $db->prepare($sql);
@@ -60,10 +78,22 @@ class DeviceManager {
             ':oui' => $deviceData['device_info']['oui'] ?? '',
             ':isp_type' => $ispType,
             ':data_model' => $dataModel,
+            ':software_version' => $softwareVersion,
+            ':hardware_version' => $hardwareVersion,
+            ':connection_request_url' => $connectionRequestUrl,
             ':ip_address' => $_SERVER['REMOTE_ADDR'] ?? ''
         ]);
         
         return $db->lastInsertId();
+    }
+    
+    private function extractParamValue($paramList, $keys) {
+        foreach ($keys as $key) {
+            if (isset($paramList[$key]) && !empty($paramList[$key])) {
+                return $paramList[$key];
+            }
+        }
+        return '';
     }
     
     public function getStats() {
@@ -94,6 +124,10 @@ class DeviceManager {
         
         $stmt = $db->query("SELECT * FROM cpe_devices ORDER BY last_inform_time DESC LIMIT 100");
         $devices = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        
+        foreach ($devices as &$device) {
+            $device['last_inform_time'] = $this->database->formatTimeToGMT8($device['last_inform_time'] ?? '');
+        }
         
         $devices = $this->calculateOnlineStatus($devices);
         
@@ -144,7 +178,11 @@ class DeviceManager {
         
         $stmt = $db->prepare("SELECT * FROM cpe_devices WHERE id = ?");
         $stmt->execute([$id]);
-        return $stmt->fetch(PDO::FETCH_ASSOC);
+        $device = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($device) {
+            $device['last_inform_time'] = $this->database->formatTimeToGMT8($device['last_inform_time'] ?? '');
+        }
+        return $device;
     }
     
     public function getDeviceParams($serialNumber) {
@@ -215,10 +253,16 @@ class DeviceManager {
         }
         
         $sql .= " ORDER BY last_inform_time DESC LIMIT 100";
-        
+
         $stmt = $db->prepare($sql);
         $stmt->execute($params);
-        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+        $devices = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        foreach ($devices as &$device) {
+            $device['last_inform_time'] = $this->database->formatTimeToGMT8($device['last_inform_time'] ?? '');
+        }
+
+        return $devices;
     }
     
     public function deleteDevices($ids) {
