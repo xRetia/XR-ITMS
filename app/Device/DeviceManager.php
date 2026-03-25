@@ -207,11 +207,10 @@ class DeviceManager {
         if (!$xml) {
             return [];
         }
-        
-        $xml->registerXPathNamespace('cwmp', 'urn:dslforum-org:cwmp-1-0');
+
         $params = [];
-        
-        $paramList = $xml->xpath('//cwmp:ParameterList/cwmp:ParameterValueStruct');
+
+        $paramList = $xml->xpath('//*[local-name()="ParameterList"]/*[local-name()="ParameterValueStruct"]');
         if ($paramList) {
             foreach ($paramList as $param) {
                 $name = (string)$param->Name;
@@ -219,7 +218,7 @@ class DeviceManager {
                 $params[$name] = $value;
             }
         }
-        
+
         return $params;
     }
     

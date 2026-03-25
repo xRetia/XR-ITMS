@@ -100,7 +100,7 @@ class CwmpHandler {
         }
         $this->database->writeLog('parse_event', 'EventCode: ' . $eventCode, 'unknown');
 
-        $params = $xml->xpath('//cwmp:ParameterList/cwmp:ParameterValueStruct');
+        $params = $xml->xpath('//*[local-name()="ParameterList"]/*[local-name()="ParameterValueStruct"]');
         if ($params) {
             foreach ($params as $param) {
                 $name = (string)$param->Name;
@@ -109,10 +109,7 @@ class CwmpHandler {
             }
         }
         
-        $deviceId = $xml->xpath('//cwmp:DeviceId');
-        if (!$deviceId) {
-            $deviceId = $xml->xpath('//DeviceId');
-        }
+        $deviceId = $xml->xpath('//*[local-name()="DeviceId"]');
         
         if ($deviceId) {
             $deviceInfo['serial_number'] = (string)$deviceId[0]->SerialNumber;
@@ -122,6 +119,8 @@ class CwmpHandler {
         } else {
             $this->database->writeLog('parse_error', 'DeviceId not found in XML', 'unknown');
         }
+        
+        $this->database->writeLog('parse_params', 'param_count=' . count($paramList) . ', keys=' . json_encode(array_keys($paramList)), $deviceInfo['serial_number'] ?? 'unknown');
         
         $this->database->writeLog('parse_result', 'DeviceInfo: ' . json_encode($deviceInfo) . ', CWMP ID: ' . $cwmpId . ', Event: ' . $eventCode, $deviceInfo['serial_number'] ?? 'unknown');
 

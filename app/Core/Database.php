@@ -131,6 +131,14 @@ class Database {
         $logFile = E('MOEFRAME_STORAGE') . '/xritms/cpe_' . date('Ymd') . '.log';
         $logEntry = date('Y-m-d H:i:s') . ' [' . $type . '] ' . $serialNumber . ': ' . $content . "\n";
         @file_put_contents($logFile, $logEntry, FILE_APPEND);
+
+        if ($this->db) {
+            try {
+                $stmt = $this->db->prepare("INSERT INTO cpe_logs (serial_number, log_type, content) VALUES (?, ?, ?)");
+                $stmt->execute([$serialNumber, $type, $content]);
+            } catch (PDOException $e) {
+            }
+        }
     }
 
     public function getDb() {
