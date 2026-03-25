@@ -1324,34 +1324,43 @@
                                                         <input type="text" class="form-control" v-model="settings.acs_url" placeholder="自动获取当前服务器地址">
                                                     </div>
                                                 </div>
-                                                <div class="col-md-3">
-                                                    <div class="mb-3">
-                                                        <label class="form-label">ACS认证用户名</label>
-                                                        <input type="text" class="form-control" v-model="settings.acs_username">
+                                                <div class="col-md-6">
+                                                    <div class="mb-3 form-check mt-4">
+                                                        <input type="checkbox" class="form-check-input" id="acs_auth_enabled" v-model="settings.acs_auth_enabled">
+                                                        <label class="form-check-label" for="acs_auth_enabled">启用 ACS 认证（CPE 连接 ACS 时需验证）</label>
                                                     </div>
                                                 </div>
-                                                <div class="col-md-3">
+                                            </div>
+                                            <div class="row">
+                                                <div class="col-md-6">
+                                                    <div class="mb-3">
+                                                        <label class="form-label">ACS认证用户名</label>
+                                                        <input type="text" class="form-control" v-model="settings.acs_username" placeholder="默认: xritms">
+                                                    </div>
+                                                </div>
+                                                <div class="col-md-6">
                                                     <div class="mb-3">
                                                         <label class="form-label">ACS认证密码</label>
-                                                        <input type="password" class="form-control" v-model="settings.acs_password">
+                                                        <input type="password" class="form-control" v-model="settings.acs_password" placeholder="默认: xritms">
                                                     </div>
                                                 </div>
                                             </div>
 
                                             <hr>
 
-                                            <h6 class="card-title">连接请求认证</h6>
+                                            <h6 class="card-title">连接请求认证（反向认证）</h6>
+                                            <p class="text-muted small mb-3">ACS 主动连接 CPE 时使用的认证凭据，首次注册时下发给设备。如需按运营商区分，请在参数模板中配置。</p>
                                             <div class="row">
                                                 <div class="col-md-6">
                                                     <div class="mb-3">
                                                         <label class="form-label">连接请求用户名</label>
-                                                        <input type="text" class="form-control" v-model="settings.connection_request_username">
+                                                        <input type="text" class="form-control" v-model="settings.connection_request_username" placeholder="默认: RMS">
                                                     </div>
                                                 </div>
                                                 <div class="col-md-6">
                                                     <div class="mb-3">
                                                         <label class="form-label">连接请求密码</label>
-                                                        <input type="password" class="form-control" v-model="settings.connection_request_password">
+                                                        <input type="password" class="form-control" v-model="settings.connection_request_password" placeholder="默认: RMS">
                                                     </div>
                                                 </div>
                                             </div>
@@ -1492,6 +1501,20 @@
                             <div class="mb-3">
                                 <label class="form-label">超级密码节点路径</label>
                                 <input type="text" class="form-control" v-model="templateEdit.super_password_node">
+                            </div>
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label class="form-label">ConnectionRequest 用户名</label>
+                                        <input type="text" class="form-control" v-model="templateEdit.connection_request_username" placeholder="默认: RMS">
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <div class="mb-3">
+                                        <label class="form-label">ConnectionRequest 密码</label>
+                                        <input type="text" class="form-control" v-model="templateEdit.connection_request_password" placeholder="默认: RMS">
+                                    </div>
+                                </div>
                             </div>
                             <div class="mb-3">
                                 <label class="form-label">注册节点 (JSON格式)</label>
@@ -1868,6 +1891,8 @@
                             is_default: false,
                             register_nodes: '{"":"":""}',
                             super_password_node: '',
+                            connection_request_username: 'RMS',
+                            connection_request_password: 'RMS',
                             description: ''
                         };
                     }
@@ -1888,6 +1913,8 @@
                     formData.append('is_default', templateEdit.value.is_default ? 1 : 0);
                     formData.append('register_nodes', templateEdit.value.register_nodes);
                     formData.append('super_password_node', templateEdit.value.super_password_node);
+                    formData.append('connection_request_username', templateEdit.value.connection_request_username || 'RMS');
+                    formData.append('connection_request_password', templateEdit.value.connection_request_password || 'RMS');
                     formData.append('description', templateEdit.value.description);
 
                     fetch('/admin/api?action=template_save', { method: 'POST', body: formData })
@@ -1974,10 +2001,11 @@
                 const saveSettings = () => {
                     const formData = new FormData();
                     formData.append('acs_url', settings.value.acs_url || '');
-                    formData.append('acs_username', settings.value.acs_username || 'admin');
-                    formData.append('acs_password', settings.value.acs_password || '');
-                    formData.append('connection_request_username', settings.value.connection_request_username || 'admin');
-                    formData.append('connection_request_password', settings.value.connection_request_password || '');
+                    formData.append('acs_auth_enabled', settings.value.acs_auth_enabled ? 1 : 0);
+                    formData.append('acs_username', settings.value.acs_username || 'xritms');
+                    formData.append('acs_password', settings.value.acs_password || 'xritms');
+                    formData.append('connection_request_username', settings.value.connection_request_username || 'RMS');
+                    formData.append('connection_request_password', settings.value.connection_request_password || 'RMS');
                     formData.append('default_password_ctc', settings.value.default_password_ctc || 'nE7jA%5m');
                     formData.append('default_password_cu', settings.value.default_password_cu || 'CUAdmin');
                     formData.append('default_password_cmcc', settings.value.default_password_cmcc || 'aDm8H%MdA');

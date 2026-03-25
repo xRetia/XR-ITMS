@@ -2,6 +2,7 @@
 class CwmpHandler {
     private $database;
     private $deviceManager;
+    private $configManager;
     
     public function __construct($database) {
         $this->database = $database;
@@ -11,7 +12,19 @@ class CwmpHandler {
         $this->deviceManager = $deviceManager;
     }
     
+    public function setConfigManager($configManager) {
+        $this->configManager = $configManager;
+    }
+    
     public function handleInform() {
+        if ($this->configManager && !$this->verifyAcsAuthentication()) {
+            $this->database->writeLog('auth_failed', 'ACS authentication failed', 'acs');
+            header('WWW-Authenticate: Basic realm="XR-ITMS ACS"');
+            header('HTTP/1.0 401 Unauthorized');
+            echo 'Unauthorized';
+            exit(0);
+        }
+        
         $rawPost = file_get_contents('php://input');
         $soapAction = $_SERVER['HTTP_SOAPACTION'] ?? '';
         $requestUri = $_SERVER['REQUEST_URI'] ?? '';
@@ -333,11 +346,25 @@ class CwmpHandler {
         $params = $template['register_nodes'];
         
         $acsUrl = 'http://' . ($_SERVER['SERVER_NAME'] ?? 'localhost') . ':' . ($_SERVER['SERVER_PORT'] ?? 80) . '/index.php';
+        $isTR181 = false;
         $firstKey = array_key_first($params);
         if ($firstKey && strpos($firstKey, 'Device.') === 0) {
+            $isTR181 = true;
             $params['Device.ManagementServer.URL'] = $acsUrl;
         } else {
             $params['InternetGatewayDevice.ManagementServer.URL'] = $acsUrl;
+        }
+        
+        $settings = $this->configManager ? $this->configManager->getSettings() : [];
+        $crUsername = $template['connection_request_username'] ?? $settings['connection_request_username'] ?? 'RMS';
+        $crPassword = $template['connection_request_password'] ?? $settings['connection_request_password'] ?? 'RMS';
+        
+        if ($isTR181) {
+            $params['Device.ManagementServer.Username'] = $crUsername;
+            $params['Device.ManagementServer.Password'] = $crPassword;
+        } else {
+            $params['InternetGatewayDevice.ManagementServer.Username'] = $crUsername;
+            $params['InternetGatewayDevice.ManagementServer.Password'] = $crPassword;
         }
         
         return $params;
@@ -383,7 +410,9 @@ class CwmpHandler {
                 $this->database->writeLog('template_match', "Matched DB template: {$template['template_name']} (manufacturer={$manufacturerTrimmed})", 'template');
                 return [
                     'register_nodes' => json_decode($template['register_nodes'], true) ?: [],
-                    'super_password_node' => $template['super_password_node'] ?? ''
+                    'super_password_node' => $template['super_password_node'] ?? '',
+                    'connection_request_username' => $template['connection_request_username'] ?? 'RMS',
+                    'connection_request_password' => $template['connection_request_password'] ?? 'RMS'
                 ];
             }
             
@@ -398,7 +427,9 @@ class CwmpHandler {
                 $this->database->writeLog('template_match', "Matched DB default template: {$template['template_name']}", 'template');
                 return [
                     'register_nodes' => json_decode($template['register_nodes'], true) ?: [],
-                    'super_password_node' => $template['super_password_node'] ?? ''
+                    'super_password_node' => $template['super_password_node'] ?? '',
+                    'connection_request_username' => $template['connection_request_username'] ?? 'RMS',
+                    'connection_request_password' => $template['connection_request_password'] ?? 'RMS'
                 ];
             }
         }
@@ -494,6 +525,23 @@ class CwmpHandler {
         $this->database->writeLog('connection_request', "Sent to $url, HTTP $httpCode, Error: $error", 'acs');
         
         return $httpCode >= 200 && $httpCode < 300;
+    }
+    
+    private function verifyAcsAuthentication() {
+        $settings = $this->configManager->getSettings();
+        
+        if (empty($settings['acs_auth_enabled'])) {
+            return true;
+        }
+        
+        if (!isset($_SERVER['PHP_AUTH_USER']) || !isset($_SERVER['PHP_AUTH_PW'])) {
+            return false;
+        }
+        
+        $username = $_SERVER['PHP_AUTH_USER'];
+        $password = $_SERVER['PHP_AUTH_PW'];
+        
+        return $this->configManager->verifyAcsAuth($username, $password);
     }
     
     public function sendCwmpRequest($url, $xml, $username, $password) {

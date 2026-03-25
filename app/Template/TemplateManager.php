@@ -53,6 +53,8 @@ class TemplateManager {
         $isDefault = !empty($data['is_default']) && $data['is_default'] !== '0' ? 1 : 0;
         $registerNodesJson = trim($data['register_nodes'] ?? '{}');
         $superPasswordNode = trim($data['super_password_node'] ?? '');
+        $crUsername = trim($data['connection_request_username'] ?? 'RMS');
+        $crPassword = trim($data['connection_request_password'] ?? 'RMS');
         $description = trim($data['description'] ?? '');
         
         if (empty($templateName) || empty($isp)) {
@@ -73,21 +75,23 @@ class TemplateManager {
             $sql = "UPDATE isp_parameter_templates SET 
                     template_name = ?, isp = ?, data_model = ?, manufacturer = ?, 
                     product_class = ?, is_default = ?, register_nodes = ?, 
-                    super_password_node = ?, description = ? 
+                    super_password_node = ?, connection_request_username = ?, 
+                    connection_request_password = ?, description = ? 
                     WHERE id = ?";
             $stmt = $db->prepare($sql);
             $result = $stmt->execute([$templateName, $isp, $dataModel, $manufacturer, 
                 $productClass, $isDefault, $registerNodesJson, $superPasswordNode, 
-                $description, $id]);
+                $crUsername, $crPassword, $description, $id]);
         } else {
             $sql = "INSERT INTO isp_parameter_templates 
                     (template_name, isp, data_model, manufacturer, product_class, 
-                    is_default, register_nodes, super_password_node, description) 
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    is_default, register_nodes, super_password_node, 
+                    connection_request_username, connection_request_password, description) 
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
             $stmt = $db->prepare($sql);
             $result = $stmt->execute([$templateName, $isp, $dataModel, $manufacturer, 
                 $productClass, $isDefault, $registerNodesJson, $superPasswordNode, 
-                $description]);
+                $crUsername, $crPassword, $description]);
         }
         
         if ($result) {

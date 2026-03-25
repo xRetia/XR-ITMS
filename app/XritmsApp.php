@@ -1,4 +1,4 @@
-﻿<?php
+<?php
 require_once E('MOEFRAME_ROOT') . '/app/Core/Database.php';
 require_once E('MOEFRAME_ROOT') . '/app/Cwmp/CwmpHandler.php';
 require_once E('MOEFRAME_ROOT') . '/app/Device/DeviceManager.php';
@@ -23,10 +23,11 @@ class XritmsApp extends MoeApps {
     
     private function initModules() {
         $this->database = new Database();
+        $this->configManager = new ConfigManager();
         $this->cwmpHandler = new CwmpHandler($this->database);
+        $this->cwmpHandler->setConfigManager($this->configManager);
         $this->templateManager = new TemplateManager($this->database);
         $this->taskManager = new TaskManager($this->database, $this->cwmpHandler);
-        $this->configManager = new ConfigManager();
         $this->deviceManager = new DeviceManager($this->database, $this->configManager);
         $this->cwmpHandler->setDeviceManager($this->deviceManager);
         $this->deviceManager->setCwmpHandler($this->cwmpHandler);

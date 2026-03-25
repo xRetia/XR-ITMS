@@ -78,6 +78,8 @@ class Database {
             is_default INTEGER DEFAULT 0,
             register_nodes TEXT NOT NULL,
             super_password_node TEXT,
+            connection_request_username TEXT DEFAULT 'RMS',
+            connection_request_password TEXT DEFAULT 'RMS',
             description TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP
@@ -125,6 +127,8 @@ class Database {
         $this->ensureSqliteColumn('admin_users', 'status', "INTEGER DEFAULT 1");
         $this->ensureSqliteColumn('admin_users', 'last_login_time', "TEXT");
         $this->ensureSqliteColumn('admin_users', 'last_login_ip', "TEXT");
+        $this->ensureSqliteColumn('isp_parameter_templates', 'connection_request_username', "TEXT DEFAULT 'RMS'");
+        $this->ensureSqliteColumn('isp_parameter_templates', 'connection_request_password', "TEXT DEFAULT 'RMS'");
     }
 
     private function ensureSqliteColumn($tableName, $columnName, $columnDefinition) {
