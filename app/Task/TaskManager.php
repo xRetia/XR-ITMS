@@ -64,10 +64,10 @@ class TaskManager {
         
         $deviceIds = json_decode($deviceIdsJson, true);
         if (!is_array($deviceIds) || count($deviceIds) == 0) {
-            return ['code' => 400, 'msg' => '请选择至少一个设置'];
+            return ['code' => 400, 'msg' => '请选择至少一个设备'];
         }
         
-        $validTypes = ['reboot', 'set_password', 'set_params', 'firmware_upgrade'];
+        $validTypes = ['reboot', 'set_password', 'set_params', 'firmware_upgrade', 'push_template'];
         if (!in_array($taskType, $validTypes)) {
             return ['code' => 400, 'msg' => '无效的操作类型'];
         }
@@ -99,51 +99,45 @@ class TaskManager {
             return;
         }
         
-        $db->exec("UPDATE task_queue SET task_status = 'processing' WHERE id = $taskId");
-        
         $deviceIds = json_decode($task['device_ids'], true);
         $taskParams = json_decode($task['task_params'] ?? '{}', true);
         
-        $successCount = 0;
-        $failCount = 0;
+        $triggeredCount = 0;
+        $failedCount = 0;
         
         foreach ($deviceIds as $deviceId) {
-            $result = $this->executeTaskOnDevice($task['task_type'], $deviceId, $taskParams);
+            $result = $this->triggerDeviceForTask($task['task_type'], $deviceId, $taskParams);
             if ($result) {
-                $successCount++;
+                $triggeredCount++;
             } else {
-                $failCount++;
+                $failedCount++;
             }
         }
         
-        $db->exec("UPDATE task_queue SET task_status = 'done', success_count = $successCount, fail_count = $failCount WHERE id = $taskId");
+        if ($triggeredCount > 0) {
+            $db->exec("UPDATE task_queue SET task_status = 'processing' WHERE id = $taskId");
+        } else {
+            $db->exec("UPDATE task_queue SET task_status = 'failed', fail_count = $failedCount WHERE id = $taskId");
+        }
+        
+        $this->database->writeLog('task_triggered', "Task $taskId triggered for $triggeredCount devices, $failedCount failed", 'task');
     }
     
-    private function executeTaskOnDevice($taskType, $deviceId, $taskParams) {
+    private function triggerDeviceForTask($taskType, $deviceId, $taskParams) {
         $db = $this->database->getDb();
         $stmt = $db->prepare("SELECT * FROM cpe_devices WHERE id = ?");
         $stmt->execute([$deviceId]);
         $device = $stmt->fetch(PDO::FETCH_ASSOC);
         
         if (!$device) {
+            $this->database->writeLog('task_error', "Device not found: $deviceId", 'task');
             return false;
         }
         
-        if ($taskType === 'reboot') {
-            return $this->sendRebootRequest($device);
-        } elseif ($taskType === 'set_password') {
-            $newPassword = $taskParams['new_password'] ?? 'nE7jA%5m';
-            return $this->sendSetPasswordRequest($device, $newPassword);
-        } elseif ($taskType === 'set_params') {
-            $params = $taskParams['params'] ?? [];
-            return $this->sendSetParamsRequest($device, $params);
-        }
+        $serialNumber = $device['serial_number'] ?? 'unknown';
         
-        return false;
-    }
-    
-    private function sendRebootRequest($device) {
         if (empty($device['connection_request_url'])) {
+            $this->database->writeLog('task_error', "No connection_request_url for device", $serialNumber);
             return false;
         }
         
@@ -151,81 +145,16 @@ class TaskManager {
         $username = $device['connection_request_username'] ?? 'admin';
         $password = $device['connection_request_password'] ?? 'admin';
         
-        $xml = '<?xml version="1.0" encoding="UTF-8"?>
-<soap-env:Envelope xmlns:soap-env="http://schemas.xmlsoap.org/soap/envelope/">
-  <soap-env:Header/>
-  <soap-env:Body>
-    <cwmp:Reboot xmlns:cwmp="urn:dslforum-org:cwmp-1-0">
-      <cwmp:CommandKey>reboot_' . time() . '</cwmp:CommandKey>
-    </cwmp:Reboot>
-  </soap-env:Body>
-</soap-env:Envelope>';
+        $this->database->writeLog('connection_request', "Triggering device for task: $taskType", $serialNumber);
         
-        return $this->cwmpHandler->sendCwmpRequest($url, $xml, $username, $password);
-    }
-    
-    private function sendSetPasswordRequest($device, $newPassword) {
-        if (empty($device['connection_request_url'])) {
-            return false;
+        $result = $this->cwmpHandler->sendConnectionRequest($url, $username, $password);
+        
+        if ($result) {
+            $this->database->writeLog('connection_success', "Device triggered for task: $taskType", $serialNumber);
+        } else {
+            $this->database->writeLog('connection_failed', "Failed to trigger device for task: $taskType", $serialNumber);
         }
         
-        $template = $this->cwmpHandler->matchParameterTemplate($device['isp_type'], $device['manufacturer'], []);
-        if (empty($template) || empty($template['super_password_node'])) {
-            return false;
-        }
-        
-        $url = $device['connection_request_url'];
-        $username = $device['connection_request_username'] ?? 'admin';
-        $password = $device['connection_request_password'] ?? 'admin';
-        
-        $xml = '<?xml version="1.0" encoding="UTF-8"?>
-<soap-env:Envelope xmlns:soap-env="http://schemas.xmlsoap.org/soap/envelope/">
-  <soap-env:Header/>
-  <soap-env:Body>
-    <cwmp:SetParameterValues xmlns:cwmp="urn:dslforum-org:cwmp-1-0">
-      <cwmp:ParameterList>
-        <cwmp:ParameterValueStruct>
-          <cwmp:Name>' . htmlspecialchars($template['super_password_node']) . '</cwmp:Name>
-          <cwmp:Value>' . htmlspecialchars($newPassword) . '</cwmp:Value>
-        </cwmp:ParameterValueStruct>
-      </cwmp:ParameterList>
-      <cwmp:ParameterKey>password_' . time() . '</cwmp:ParameterKey>
-    </cwmp:SetParameterValues>
-  </soap-env:Body>
-</soap-env:Envelope>';
-        
-        return $this->cwmpHandler->sendCwmpRequest($url, $xml, $username, $password);
-    }
-    
-    private function sendSetParamsRequest($device, $params) {
-        if (empty($device['connection_request_url']) || empty($params)) {
-            return false;
-        }
-        
-        $url = $device['connection_request_url'];
-        $username = $device['connection_request_username'] ?? 'admin';
-        $password = $device['connection_request_password'] ?? 'admin';
-        
-        $xml = '<?xml version="1.0" encoding="UTF-8"?>
-<soap-env:Envelope xmlns:soap-env="http://schemas.xmlsoap.org/soap/envelope/">
-  <soap-env:Header/>
-  <soap-env:Body>
-    <cwmp:SetParameterValues xmlns:cwmp="urn:dslforum-org:cwmp-1-0">
-      <cwmp:ParameterList>';
-        
-        foreach ($params as $name => $value) {
-            $xml .= '        <cwmp:ParameterValueStruct>';
-            $xml .= '          <cwmp:Name>' . htmlspecialchars($name) . '</cwmp:Name>';
-            $xml .= '          <cwmp:Value>' . htmlspecialchars($value) . '</cwmp:Value>';
-            $xml .= '        </cwmp:ParameterValueStruct>';
-        }
-        
-        $xml .= '      </cwmp:ParameterList>';
-        $xml .= '      <cwmp:ParameterKey>params_' . time() . '</cwmp:ParameterKey>';
-        $xml .= '    </cwmp:SetParameterValues>';
-        $xml .= '  </soap-env:Body>';
-        $xml .= '</soap-env:Envelope>';
-        
-        return $this->cwmpHandler->sendCwmpRequest($url, $xml, $username, $password);
+        return $result;
     }
 }

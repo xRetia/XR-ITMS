@@ -50,7 +50,7 @@ class TemplateManager {
         $dataModel = trim($data['data_model'] ?? 'ALL');
         $manufacturer = trim($data['manufacturer'] ?? '*');
         $productClass = trim($data['product_class'] ?? '*');
-        $isDefault = isset($data['is_default']) ? 1 : 0;
+        $isDefault = !empty($data['is_default']) && $data['is_default'] !== '0' ? 1 : 0;
         $registerNodesJson = trim($data['register_nodes'] ?? '{}');
         $superPasswordNode = trim($data['super_password_node'] ?? '');
         $description = trim($data['description'] ?? '');

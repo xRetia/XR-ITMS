@@ -1743,7 +1743,21 @@
                 const loadTemplates = () => loadData('templates', templates);
                 const loadTasks = () => loadData('tasks', tasks);
                 const loadLogs = () => loadData('logs', logs);
-                const loadSettings = () => loadData('settings', settings);
+                const loadSettings = () => {
+                    return fetch('/admin/api?action=settings')
+                        .then(response => response.json())
+                        .then(result => {
+                            if (result.code === 0) {
+                                const data = result.data;
+                                settings.value = {
+                                    ...data,
+                                    auto_register: data.auto_register === '1' || data.auto_register === true,
+                                    prevent_redirect: data.prevent_redirect === '1' || data.prevent_redirect === true
+                                };
+                            }
+                            return result;
+                        });
+                };
 
                 const filterDevices = () => {
                     const params = new URLSearchParams();
@@ -1839,7 +1853,11 @@
 
                 const openTemplateModal = (template = null) => {
                     if (template) {
-                        templateEdit.value = { ...template, register_nodes: template.register_nodes };
+                        templateEdit.value = { 
+                            ...template, 
+                            register_nodes: template.register_nodes,
+                            is_default: template.is_default == 1 || template.is_default === true
+                        };
                     } else {
                         templateEdit.value = {
                             template_name: '',

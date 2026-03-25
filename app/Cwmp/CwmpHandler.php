@@ -16,56 +16,77 @@ class CwmpHandler {
         $soapAction = $_SERVER['HTTP_SOAPACTION'] ?? '';
         $requestUri = $_SERVER['REQUEST_URI'] ?? '';
 
-        if ($this->database->isDebug()) {
-            $this->database->writeLog('debug_start', "URI: $requestUri, SOAPAction: $soapAction", 'unknown');
-            $this->database->writeLog('debug_post', $rawPost, 'unknown');
-        }
+        $this->database->writeLog('request_start', "URI: $requestUri, SOAPAction: $soapAction", 'acs');
 
         if (strpos($rawPost, '<cwmp:Inform ') !== false || strpos($rawPost, '<cwmp:Inform>') !== false) {
-            if ($this->database->isDebug()) {
-                $this->database->writeLog('debug_condition', 'Entering Inform handling', 'unknown');
-            }
             $deviceData = $this->parseInform($rawPost);
             $deviceId = $this->deviceManager->saveDeviceInfo($deviceData);
-            $this->database->writeLog('inform', $rawPost, $deviceData['device_info']['serial_number'] ?? 'unknown');
+            $serialNumber = $deviceData['device_info']['serial_number'] ?? 'unknown';
+            
+            $this->database->writeLog('inform', "Received Inform from device", $serialNumber);
 
             $ispType = $this->detectIsp($deviceData['device_info'], $deviceData['param_list']);
             $dataModel = $this->detectDataModel($deviceData['param_list']);
-            $serialNumber = $deviceData['device_info']['serial_number'] ?? 'unknown';
             $eventCode = $deviceData['event_code'] ?? '';
 
-            if ($this->database->isDebug()) {
-                $this->database->writeLog('register_debug', "ISP: $ispType, DataModel: $dataModel, Event: $eventCode", $serialNumber);
-            }
+            $this->database->writeLog('inform_parse', "ISP: $ispType, DataModel: $dataModel, Event: $eventCode", $serialNumber);
 
-            if ($eventCode === '1 BOOTSTRAP' || strpos($eventCode, 'BOOTSTRAP') !== false) {
+            $setParams = [];
+            $isRebootTask = false;
+            $isBootstrapOrConnectionRequest = (
+                strpos($eventCode, 'BOOTSTRAP') !== false ||
+                strpos($eventCode, '6 CONNECTION REQUEST') !== false ||
+                strpos($eventCode, 'CONNECTION REQUEST') !== false
+            );
+
+            if ($isBootstrapOrConnectionRequest) {
+                $this->database->writeLog('template_push', "Event triggers template push: $eventCode", $serialNumber);
+                
                 $setParams = $this->generateSetParams(
                     array_merge($deviceData['device_info'], ['isp_type' => $ispType]),
                     $deviceData['param_list']
                 );
 
-                if ($this->database->isDebug()) {
-                    $this->database->writeLog('setparam_debug', "ISP=$ispType, DataModel=$dataModel, Params=" . json_encode($setParams), $serialNumber);
-                }
+                $this->database->writeLog('setparam_debug', "Generated params count: " . count($setParams) . ", params: " . json_encode($setParams), $serialNumber);
+            }
 
-                if (!empty($setParams)) {
-                    $requestId = $deviceData['cwmp_id'] ?? uniqid('acs_');
-                    $responseXml = $this->generateSetParameterValuesRequest($setParams, $requestId);
-                    if ($this->database->isDebug()) {
-                        $this->database->writeLog('setparam_request', $responseXml, $serialNumber);
-                    }
-                    header('Content-Type: text/xml; charset=utf-8');
-                    header('SOAPAction: "urn:dslforum-org:cwmp-1-0#SetParameterValues"');
-                    header('Connection: keep-alive', true);
-                    echo $responseXml;
-                    exit(0);
-                }
-            } else {
-                if ($this->database->isDebug()) {
-                    $this->database->writeLog('heartbeat', "Connection Request - no registration needed", $serialNumber);
+            $pendingTask = $this->getPendingTaskForDevice($serialNumber);
+            if ($pendingTask && empty($setParams)) {
+                if ($pendingTask['task_type'] === 'reboot') {
+                    $isRebootTask = true;
+                    $this->markTaskComplete($pendingTask['id'], true);
+                    $this->database->writeLog('pending_task', "Found pending reboot task", $serialNumber);
+                } else {
+                    $setParams = $this->getTaskParams($pendingTask, $deviceData);
+                    $this->database->writeLog('pending_task', "Found pending task: {$pendingTask['task_type']}, params: " . json_encode($setParams), $serialNumber);
                 }
             }
 
+            if ($isRebootTask) {
+                $requestId = $deviceData['cwmp_id'] ?? uniqid('acs_');
+                $responseXml = $this->generateRebootResponse($requestId);
+                
+                $this->database->writeLog('reboot_request', "Sending Reboot command", $serialNumber);
+                
+                header('Content-Type: text/xml; charset=utf-8');
+                header('Connection: keep-alive', true);
+                echo $responseXml;
+                exit(0);
+            }
+
+            if (!empty($setParams)) {
+                $requestId = $deviceData['cwmp_id'] ?? uniqid('acs_');
+                $responseXml = $this->generateMultiEnvelopeResponse($requestId, $setParams);
+                
+                $this->database->writeLog('setparam_request', "Sending SetParameterValues with " . count($setParams) . " parameters (multi-envelope)", $serialNumber);
+                
+                header('Content-Type: text/xml; charset=utf-8');
+                header('Connection: keep-alive', true);
+                echo $responseXml;
+                exit(0);
+            }
+
+            $this->database->writeLog('heartbeat', "No params to set, sending InformResponse only. Event: $eventCode", $serialNumber);
             $responseXml = $this->generateInformResponse($deviceData['cwmp_id']);
 
             header('Content-Type: text/xml; charset=utf-8');
@@ -74,11 +95,157 @@ class CwmpHandler {
             echo $responseXml;
             exit(0);
         } elseif (trim($soapAction, '"') === 'urn:dslforum-org:cwmp-1-0#SetParameterValuesResponse') {
-            $this->database->writeLog('response', $rawPost, 'unknown');
+            $this->database->writeLog('setparam_response', "Received SetParameterValuesResponse", 'acs');
+            
+            $statusMatch = [];
+            if (preg_match('/<Status[^>]*>(\d+)<\/Status>/i', $rawPost, $statusMatch)) {
+                $status = $statusMatch[1];
+                $this->database->writeLog('setparam_status', "SetParameterValues status: $status", 'acs');
+            }
+            
+            $this->database->writeLog('response', $rawPost, 'acs');
             $this->emptyResponse();
         } else {
+            $this->database->writeLog('unknown_request', "Unknown SOAPAction: $soapAction", 'acs');
             $this->emptyResponse();
         }
+    }
+    
+    private function getPendingTaskForDevice($serialNumber) {
+        $db = $this->database->getDb();
+        if (!$db || empty($serialNumber)) {
+            return null;
+        }
+        
+        $stmt = $db->prepare("SELECT id FROM cpe_devices WHERE serial_number = ?");
+        $stmt->execute([$serialNumber]);
+        $device = $stmt->fetch(PDO::FETCH_ASSOC);
+        if (!$device) {
+            return null;
+        }
+        
+        $deviceId = $device['id'];
+        
+        $stmt = $db->prepare("SELECT * FROM task_queue WHERE task_status = 'pending' AND device_ids LIKE ?");
+        $stmt->execute(['%"' . $deviceId . '"%']);
+        $task = $stmt->fetch(PDO::FETCH_ASSOC);
+        
+        return $task;
+    }
+    
+    private function getTaskParams($task, $deviceData) {
+        $taskType = $task['task_type'] ?? '';
+        $taskParams = json_decode($task['task_params'] ?? '{}', true);
+        $serialNumber = $deviceData['device_info']['serial_number'] ?? 'unknown';
+        
+        $db = $this->database->getDb();
+        $stmt = $db->prepare("SELECT * FROM cpe_devices WHERE serial_number = ?");
+        $stmt->execute([$serialNumber]);
+        $device = $stmt->fetch(PDO::FETCH_ASSOC);
+        
+        if ($taskType === 'set_password') {
+            if ($device) {
+                $template = $this->matchParameterTemplate($device['isp_type'], $device['manufacturer'], $deviceData['param_list']);
+                if (!empty($template['super_password_node'])) {
+                    $newPassword = $taskParams['new_password'] ?? 'nE7jA%5m';
+                    $this->markTaskComplete($task['id'], true);
+                    return [$template['super_password_node'] => $newPassword];
+                }
+            }
+        } elseif ($taskType === 'set_params') {
+            $params = $taskParams['params'] ?? [];
+            if (!empty($params)) {
+                $this->markTaskComplete($task['id'], true);
+            }
+            return $params;
+        } elseif ($taskType === 'push_template') {
+            if ($device) {
+                $template = $this->matchParameterTemplate($device['isp_type'], $device['manufacturer'], $deviceData['param_list']);
+                if (!empty($template['register_nodes'])) {
+                    $this->markTaskComplete($task['id'], true);
+                    return $template['register_nodes'];
+                }
+            }
+        }
+        
+        return [];
+    }
+    
+    private function markTaskComplete($taskId, $success = true) {
+        $db = $this->database->getDb();
+        if (!$db) {
+            return;
+        }
+        
+        $status = $success ? 'done' : 'failed';
+        $stmt = $db->prepare("UPDATE task_queue SET task_status = ? WHERE id = ?");
+        $stmt->execute([$status, $taskId]);
+    }
+    
+    public function generateMultiEnvelopeResponse($requestId, $setParams) {
+        $informResponse = '<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/" xmlns:SOAP-ENC="http://schemas.xmlsoap.org/soap/encoding/" xmlns:cwmp="urn:dslforum-org:cwmp-1-0" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <SOAP-ENV:Header>
+    <cwmp:ID SOAP-ENV:mustUnderstand="1">' . $requestId . '</cwmp:ID>
+  </SOAP-ENV:Header>
+  <SOAP-ENV:Body>
+    <cwmp:InformResponse>
+      <MaxEnvelopes>2</MaxEnvelopes>
+    </cwmp:InformResponse>
+  </SOAP-ENV:Body>
+</SOAP-ENV:Envelope>';
+
+        $setParameterValues = '<?xml version="1.0" encoding="UTF-8"?>
+<soap-env:Envelope xmlns:soap-env="http://schemas.xmlsoap.org/soap/envelope/">
+  <soap-env:Header>
+    <cwmp:ID soap-env:mustUnderstand="1" xmlns:cwmp="urn:dslforum-org:cwmp-1-0">acs_set_' . time() . '</cwmp:ID>
+  </soap-env:Header>
+  <soap-env:Body>
+    <cwmp:SetParameterValues xmlns:cwmp="urn:dslforum-org:cwmp-1-0">
+      <cwmp:ParameterList soap-env:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">';
+        
+        foreach ($setParams as $name => $value) {
+            $setParameterValues .= '
+        <cwmp:ParameterValueStruct>
+          <cwmp:Name>' . htmlspecialchars($name) . '</cwmp:Name>
+          <cwmp:Value xsi:type="xsd:string" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">' . htmlspecialchars($value) . '</cwmp:Value>
+        </cwmp:ParameterValueStruct>';
+        }
+        
+        $setParameterValues .= '
+      </cwmp:ParameterList>
+      <cwmp:ParameterKey></cwmp:ParameterKey>
+    </cwmp:SetParameterValues>
+  </soap-env:Body>
+</soap-env:Envelope>';
+
+        return $informResponse . $setParameterValues;
+    }
+    
+    public function generateRebootResponse($requestId) {
+        $informResponse = '<SOAP-ENV:Envelope xmlns:SOAP-ENV="http://schemas.xmlsoap.org/soap/envelope/" xmlns:SOAP-ENC="http://schemas.xmlsoap.org/soap/encoding/" xmlns:cwmp="urn:dslforum-org:cwmp-1-0" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+  <SOAP-ENV:Header>
+    <cwmp:ID SOAP-ENV:mustUnderstand="1">' . $requestId . '</cwmp:ID>
+  </SOAP-ENV:Header>
+  <SOAP-ENV:Body>
+    <cwmp:InformResponse>
+      <MaxEnvelopes>2</MaxEnvelopes>
+    </cwmp:InformResponse>
+  </SOAP-ENV:Body>
+</SOAP-ENV:Envelope>';
+
+        $reboot = '<?xml version="1.0" encoding="UTF-8"?>
+<soap-env:Envelope xmlns:soap-env="http://schemas.xmlsoap.org/soap/envelope/">
+  <soap-env:Header>
+    <cwmp:ID soap-env:mustUnderstand="1" xmlns:cwmp="urn:dslforum-org:cwmp-1-0">acs_reboot_' . time() . '</cwmp:ID>
+  </soap-env:Header>
+  <soap-env:Body>
+    <cwmp:Reboot xmlns:cwmp="urn:dslforum-org:cwmp-1-0">
+      <cwmp:CommandKey>reboot_' . time() . '</cwmp:CommandKey>
+    </cwmp:Reboot>
+  </soap-env:Body>
+</soap-env:Envelope>';
+
+        return $informResponse . $reboot;
     }
     
     private function parseInform($rawPost) {
@@ -193,8 +360,6 @@ class CwmpHandler {
     }
     
     public function matchParameterTemplate($isp, $manufacturer, $paramList) {
-        global $fullParameterMap;
-        
         $dataModel = 'TR098';
         foreach ($paramList as $key => $value) {
             if (strpos($key, 'Device.') === 0) {
@@ -203,7 +368,45 @@ class CwmpHandler {
             }
         }
         
+        $db = $this->database->getDb();
+        if ($db) {
+            $manufacturerTrimmed = trim($manufacturer);
+            
+            $stmt = $db->prepare("SELECT * FROM isp_parameter_templates 
+                WHERE isp = ? AND (data_model = ? OR data_model = 'ALL') 
+                AND manufacturer = ? 
+                ORDER BY is_default DESC, id ASC LIMIT 1");
+            $stmt->execute([$isp, $dataModel, $manufacturerTrimmed]);
+            $template = $stmt->fetch(PDO::FETCH_ASSOC);
+            
+            if ($template) {
+                $this->database->writeLog('template_match', "Matched DB template: {$template['template_name']} (manufacturer={$manufacturerTrimmed})", 'template');
+                return [
+                    'register_nodes' => json_decode($template['register_nodes'], true) ?: [],
+                    'super_password_node' => $template['super_password_node'] ?? ''
+                ];
+            }
+            
+            $stmt = $db->prepare("SELECT * FROM isp_parameter_templates 
+                WHERE isp = ? AND (data_model = ? OR data_model = 'ALL') 
+                AND manufacturer = '*' 
+                ORDER BY is_default DESC, id ASC LIMIT 1");
+            $stmt->execute([$isp, $dataModel]);
+            $template = $stmt->fetch(PDO::FETCH_ASSOC);
+            
+            if ($template) {
+                $this->database->writeLog('template_match', "Matched DB default template: {$template['template_name']}", 'template');
+                return [
+                    'register_nodes' => json_decode($template['register_nodes'], true) ?: [],
+                    'super_password_node' => $template['super_password_node'] ?? ''
+                ];
+            }
+        }
+        
+        global $fullParameterMap;
+        
         if (!isset($fullParameterMap[$isp][$dataModel])) {
+            $this->database->writeLog('template_miss', "No template found for ISP=$isp, DataModel=$dataModel", 'template');
             return [];
         }
         
@@ -211,9 +414,11 @@ class CwmpHandler {
         
         $manufacturerKey = ucfirst(strtolower(trim($manufacturer)));
         if (isset($templateGroup[$manufacturerKey])) {
+            $this->database->writeLog('template_match', "Matched hardcoded template for manufacturer=$manufacturerKey", 'template');
             return $templateGroup[$manufacturerKey];
         }
         
+        $this->database->writeLog('template_fallback', "Using fallback template for ISP=$isp", 'template');
         return $templateGroup['*'] ?? [];
     }
     
@@ -267,6 +472,28 @@ class CwmpHandler {
         header('Content-Type: text/xml; charset=utf-8');
         echo $xml;
         exit(0);
+    }
+    
+    public function sendConnectionRequest($url, $username, $password) {
+        $ch = curl_init();
+        curl_setopt($ch, CURLOPT_URL, $url);
+        curl_setopt($ch, CURLOPT_HTTPGET, true);
+        curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
+        curl_setopt($ch, CURLOPT_TIMEOUT, 10);
+        curl_setopt($ch, CURLOPT_HTTPHEADER, [
+            'Connection: close'
+        ]);
+        curl_setopt($ch, CURLOPT_USERPWD, $username . ':' . $password);
+        curl_setopt($ch, CURLOPT_HTTPAUTH, CURLAUTH_ANY);
+        
+        $response = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $error = curl_error($ch);
+        curl_close($ch);
+        
+        $this->database->writeLog('connection_request', "Sent to $url, HTTP $httpCode, Error: $error", 'acs');
+        
+        return $httpCode >= 200 && $httpCode < 300;
     }
     
     public function sendCwmpRequest($url, $xml, $username, $password) {
