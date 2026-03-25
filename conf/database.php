@@ -2,5 +2,6 @@
 return [
     'driver' => 'sqlite',
     'database' => 'D:/Library/Desktop/xritms/moe-frame/storage/xritms/xr_itms.db',
-    'prefix' => ''
+    'prefix' => '',
+    'debug' => false
 ];

@@ -2,6 +2,7 @@
 class Database {
     private $db;
     private $isSqlite = false;
+    private $debug = false;
     
     public function __construct() {
         $this->initDatabase();
@@ -10,6 +11,7 @@ class Database {
     private function initDatabase() {
         $dbConfig = include E('MOEFRAME_ROOT') . '/conf/database.php';
         $this->isSqlite = ($dbConfig['driver'] === 'sqlite');
+        $this->debug = $dbConfig['debug'] ?? false;
         
         try {
             if ($this->isSqlite) {
@@ -147,6 +149,10 @@ class Database {
 
     public function isSqlite() {
         return $this->isSqlite;
+    }
+
+    public function isDebug() {
+        return $this->debug;
     }
     
     public function formatTimeToGMT8($timeStr) {

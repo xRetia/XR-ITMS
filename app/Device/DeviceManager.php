@@ -190,34 +190,40 @@ class DeviceManager {
         if (!$db) {
             return [];
         }
-        
+
         if (empty($serialNumber)) {
             return [];
         }
-        
+
         $stmt = $db->prepare("SELECT content FROM cpe_logs WHERE serial_number = ? AND log_type = 'inform' ORDER BY created_at DESC LIMIT 1");
         $stmt->execute([$serialNumber]);
         $log = $stmt->fetch(PDO::FETCH_ASSOC);
-        
+
         if (!$log) {
             return [];
         }
-        
-        $xml = simplexml_load_string($log['content']);
-        if (!$xml) {
+
+        $rawContent = $log['content'] ?? '';
+
+        $params = [];
+        libxml_use_internal_errors(true);
+        $dom = new DOMDocument();
+        $loadResult = $dom->loadXML($rawContent, LIBXML_NOCDATA);
+        if (!$loadResult) {
+            libxml_clear_errors();
+            libxml_use_internal_errors(false);
             return [];
         }
 
-        $params = [];
-
-        $paramList = $xml->xpath('//*[local-name()="ParameterList"]/*[local-name()="ParameterValueStruct"]');
-        if ($paramList) {
-            foreach ($paramList as $param) {
-                $name = (string)$param->Name;
-                $value = (string)$param->Value;
-                $params[$name] = $value;
+        $paramNodes = $dom->getElementsByTagName('ParameterValueStruct');
+        foreach ($paramNodes as $param) {
+            $nameNode = $param->getElementsByTagName('Name')->item(0);
+            $valueNode = $param->getElementsByTagName('Value')->item(0);
+            if ($nameNode && $valueNode) {
+                $params[$nameNode->textContent] = $valueNode->textContent;
             }
         }
+        libxml_use_internal_errors(false);
 
         return $params;
     }
