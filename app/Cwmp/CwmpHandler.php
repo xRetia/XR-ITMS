@@ -334,7 +334,7 @@ class CwmpHandler {
         ];
     }
     
-    public function generateSetParams($deviceInfo, $paramList) {
+    public function generateSetParams($deviceInfo, $paramList, $setPassword = true) {
         $isp = $deviceInfo['isp_type'] ?? $this->detectIsp($deviceInfo, $paramList);
         $manufacturer = $deviceInfo['manufacturer'] ?? '';
         
@@ -345,7 +345,7 @@ class CwmpHandler {
         
         $params = $template['register_nodes'];
         
-        $acsUrl = 'http://' . ($_SERVER['SERVER_NAME'] ?? 'localhost') . ':' . ($_SERVER['SERVER_PORT'] ?? 80) . '/index.php';
+        $acsUrl = 'http://' . ($_SERVER['SERVER_NAME'] ?? 'localhost') . ':' . ($_SERVER['SERVER_PORT'] ?? 80) . '/ACS';
         $isTR181 = false;
         $firstKey = array_key_first($params);
         if ($firstKey && strpos($firstKey, 'Device.') === 0) {
@@ -362,9 +362,31 @@ class CwmpHandler {
         if ($isTR181) {
             $params['Device.ManagementServer.Username'] = $crUsername;
             $params['Device.ManagementServer.Password'] = $crPassword;
+            $params['Device.ManagementServer.PeriodicInformInterval'] = 300;
+            $params['Device.ManagementServer.PeriodicInformEnable'] = true;
         } else {
             $params['InternetGatewayDevice.ManagementServer.Username'] = $crUsername;
             $params['InternetGatewayDevice.ManagementServer.Password'] = $crPassword;
+            $params['InternetGatewayDevice.ManagementServer.PeriodicInformInterval'] = 300;
+            $params['InternetGatewayDevice.ManagementServer.PeriodicInformEnable'] = '1';
+        }
+        
+        if ($setPassword && !empty($template['super_password_node'])) {
+            $defaultPassword = '';
+            switch ($isp) {
+                case 'CTC':
+                    $defaultPassword = $settings['default_password_ctc'] ?? 'nE7jA%5m';
+                    break;
+                case 'CU':
+                    $defaultPassword = $settings['default_password_cu'] ?? 'CUAdmin';
+                    break;
+                case 'CMCC':
+                    $defaultPassword = $settings['default_password_cmcc'] ?? 'aDm8H%MdA';
+                    break;
+            }
+            if (!empty($defaultPassword)) {
+                $params[$template['super_password_node']] = $defaultPassword;
+            }
         }
         
         return $params;
@@ -506,13 +528,21 @@ class CwmpHandler {
     }
     
     public function sendConnectionRequest($url, $username, $password) {
+        $postData = '<?xml version="1.0" encoding="UTF-8"?>
+<soap-env:Envelope xmlns:soap-env="http://schemas.xmlsoap.org/soap/envelope/">
+  <soap-env:Header/>
+  <soap-env:Body/>
+</soap-env:Envelope>';
+        
         $ch = curl_init();
         curl_setopt($ch, CURLOPT_URL, $url);
-        curl_setopt($ch, CURLOPT_HTTPGET, true);
+        curl_setopt($ch, CURLOPT_POST, true);
+        curl_setopt($ch, CURLOPT_POSTFIELDS, $postData);
         curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
         curl_setopt($ch, CURLOPT_TIMEOUT, 10);
         curl_setopt($ch, CURLOPT_HTTPHEADER, [
-            'Connection: close'
+            'Content-Type: text/xml; charset=utf-8',
+            'SOAPAction: ""'
         ]);
         curl_setopt($ch, CURLOPT_USERPWD, $username . ':' . $password);
         curl_setopt($ch, CURLOPT_HTTPAUTH, CURLAUTH_ANY);
