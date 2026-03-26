@@ -69,7 +69,7 @@
 
 return [
     'driver' => 'sqlite',
-    'database' => 'D:/Library/Desktop/xritms/moe-frame/storage/xritms/xr_itms.db',
+    'database' => E('MOE_FRAME_STORAGE').'/xritms/xr_itms.db',
     'prefix' => '',
     'debug' => false
 ];
