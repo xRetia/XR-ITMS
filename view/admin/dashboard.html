@@ -4,8 +4,8 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>XR-ITMS 管理后台</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
+    <link href="/static/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/bootstrap-icons.min.css">
     <style>
         :root {
             --primary-blue: #2563eb;
@@ -604,7 +604,8 @@
 
         .btn-close:hover {
             opacity: 1;
-            background: var(--gray-100);
+            background-color: var(--gray-100);
+            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='%23000'%3e%3cpath d='M.293.293a1 1 0 0 1 1.414 0L8 6.586 14.293.293a1 1 0 1 1 1.414 1.414L9.414 8l6.293 6.293a1 1 0 0 1-1.414 1.414L8 9.414l-6.293 6.293a1 1 0 0 1-1.414-1.414L6.586 8 .293 1.707a1 1 0 0 1 0-1.414z'/%3e%3c/svg%3e");
         }
 
         /* Form Labels */
@@ -1102,7 +1103,7 @@
                                 <div class="stat-header">
                                     <div>
                                         <div class="stat-label">离线设备</div>
-                                        <div class="stat-value" style="color: #ea580c;">{{ stats.total - stats.online - stats.registered }}</div>
+                                        <div class="stat-value" style="color: #ea580c;">{{ stats.offline }}</div>
                                     </div>
                                     <div class="stat-icon orange">
                                         <i class="bi bi-wifi-off"></i>
@@ -1826,15 +1827,15 @@
         </div>
     </div>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="/static/js/bootstrap.bundle.min.js"></script>
+    <script src="/static/js/vue.global.prod.js"></script>
     <script>
         const { createApp, ref, watch, nextTick } = Vue;
 
         createApp({
             setup() {
                 const currentPage = ref('dashboard');
-                const stats = ref({ total: 0, online: 0, registered: 0 });
+                const stats = ref({ total: 0, online: 0, registered: 0, offline: 0 });
                 const devices = ref([]);
                 const templates = ref([]);
                 const tasks = ref([]);

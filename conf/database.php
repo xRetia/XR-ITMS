@@ -12,7 +12,7 @@
  * 
  * return [
  *     'driver'    => 'sqlite',                                          // 数据库驱动类型：sqlite
- *     'database'  => E('MOE_FRAME_STORAGE').'/xritms/xr_itms.db',       // 数据库文件绝对路径
+ *     'database'  => '../storage/xritms/xr_itms.db',                    // 数据库文件绝对路径
  *     'prefix'    => '',                                                // 表前缀（可选）
  *     'debug'     => false                                              // 调试模式：true 开启，false 关闭
  * ];
@@ -69,7 +69,7 @@
 
 return [
     'driver' => 'sqlite',
-    'database' => E('MOE_FRAME_STORAGE').'/xritms/xr_itms.db',
+    'database' => '../storage/xritms/xr_itms.db',
     'prefix' => '',
     'debug' => false
 ];

@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS `cpe_devices` (
   `hardware_version` varchar(64) DEFAULT NULL COMMENT '硬件版本',
   `last_inform_time` datetime DEFAULT NULL COMMENT '最后一次Inform上报时间',
   `ip_address` varchar(45) DEFAULT NULL COMMENT '设备WAN口IP',
-  `status` tinyint(1) DEFAULT '0' COMMENT '0离线 1在线 2已注册',
+  `registered` tinyint(1) DEFAULT '0' COMMENT '是否已注册成功',
   `connection_request_url` varchar(255) DEFAULT NULL COMMENT 'Connection Request URL',
   `connection_request_username` varchar(64) DEFAULT NULL COMMENT 'CR认证用户名',
   `connection_request_password` varchar(64) DEFAULT NULL COMMENT 'CR认证密码',

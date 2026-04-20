@@ -129,6 +129,7 @@ class Database {
         $this->ensureSqliteColumn('admin_users', 'last_login_ip', "TEXT");
         $this->ensureSqliteColumn('isp_parameter_templates', 'connection_request_username', "TEXT DEFAULT 'RMS'");
         $this->ensureSqliteColumn('isp_parameter_templates', 'connection_request_password', "TEXT DEFAULT 'RMS'");
+        $this->ensureSqliteColumn('cpe_devices', 'registered', "INTEGER DEFAULT 0");
     }
 
     private function ensureSqliteColumn($tableName, $columnName, $columnDefinition) {

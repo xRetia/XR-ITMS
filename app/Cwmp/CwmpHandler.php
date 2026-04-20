@@ -93,6 +93,8 @@ class CwmpHandler {
                 
                 $this->database->writeLog('setparam_request', "Sending SetParameterValues with " . count($setParams) . " parameters (multi-envelope)", $serialNumber);
                 
+                $this->deviceManager->markDeviceRegistered($serialNumber);
+                
                 header('Content-Type: text/xml; charset=utf-8');
                 header('Connection: keep-alive', true);
                 echo $responseXml;

@@ -108,21 +108,59 @@ class DeviceManager {
     public function getStats() {
         $db = $this->database->getDb();
         if (!$db) {
-            return ['total' => 0, 'online' => 0, 'registered' => 0];
+            return ['total' => 0, 'online' => 0, 'registered' => 0, 'offline' => 0];
         }
-        
-        $stmt = $db->query("SELECT 
-            COUNT(*) as total,
-            SUM(CASE WHEN status = 1 THEN 1 ELSE 0 END) as online,
-            SUM(CASE WHEN status = 2 THEN 1 ELSE 0 END) as registered
-            FROM cpe_devices");
-        $result = $stmt->fetch(PDO::FETCH_ASSOC);
-        
+
+        $timeout = 600;
+        if ($this->configManager) {
+            $settings = $this->configManager->getSettings();
+            $timeout = isset($settings['offline_timeout']) ? (int)$settings['offline_timeout'] : 600;
+        }
+
+        $stmt = $db->query("SELECT last_inform_time, registered FROM cpe_devices");
+        $devices = $stmt->fetchAll(PDO::FETCH_ASSOC);
+
+        $total = count($devices);
+        $online = 0;
+        $offline = 0;
+        $registered = 0;
+        $now = time();
+
+        foreach ($devices as $device) {
+            $lastInformTime = strtotime($device['last_inform_time'] ?? '');
+            if ($lastInformTime === false) {
+                $lastInformTime = 0;
+            }
+
+            $elapsed = $now - $lastInformTime;
+
+            if ($elapsed <= $timeout) {
+                $online++;
+            } else {
+                $offline++;
+            }
+
+            if (!empty($device['registered'])) {
+                $registered++;
+            }
+        }
+
         return [
-            'total' => (int)($result['total'] ?? 0),
-            'online' => (int)($result['online'] ?? 0),
-            'registered' => (int)($result['registered'] ?? 0)
+            'total' => $total,
+            'online' => $online,
+            'offline' => $offline,
+            'registered' => $registered
         ];
+    }
+
+    public function markDeviceRegistered($serialNumber) {
+        $db = $this->database->getDb();
+        if (!$db || empty($serialNumber)) {
+            return false;
+        }
+
+        $stmt = $db->prepare("UPDATE cpe_devices SET registered = 1 WHERE serial_number = ?");
+        return $stmt->execute([$serialNumber]);
     }
     
     public function getDevices() {
@@ -160,7 +198,11 @@ class DeviceManager {
             
             $elapsed = $now - $lastInformTime;
             
-            if ($elapsed > $timeout) {
+            if (!empty($device['registered'])) {
+                $device['status'] = 2;
+                $device['online_text'] = '已注册';
+                $device['online_class'] = 'primary';
+            } elseif ($elapsed > $timeout) {
                 $device['status'] = 0;
                 $device['online_text'] = '离线';
                 $device['online_class'] = 'secondary';
