@@ -115,18 +115,25 @@ EOF;
      * @param parameters: return parameters to view
      */
     public static function viewrender ( $view, $parameters = array() ) {
+        $projectRoot = function_exists('E') ? E('MOEFRAME_ROOT') : dirname(__DIR__);
+        include_once $projectRoot . '/lib/view.hook.php';
 
-        include_once "view.hook.php"; // load view hooks
-        $view_content = file_get_contents("../view/$view.html"); // load view content
-        
+        $viewName = trim((string)$view, '/');
+        $viewPath = $projectRoot . '/view/' . $viewName . '.html';
+        if (!is_file($viewPath)) {
+            throw new RuntimeException('View not found: ' . $viewName);
+        }
+        $view_content = file_get_contents($viewPath);
+
         preg_match_all("/\{\{ \\\$([^\}]*) \}\}/", $view_content, $view_variable); // store variable to array
         $view_variable = $view_variable[1];
         foreach ( $view_variable as $variable ) { // loading variables
-            $view_content = preg_replace("/\{\{ \\\$$variable \}\}/", $parameters["$variable"], $view_content);
+            $replacement = $parameters["$variable"] ?? '';
+            $view_content = preg_replace("/\{\{ \\\$$variable \}\}/", $replacement, $view_content);
         }
-      
+
         $view_content = preg_replace("/\{\{ \@([^\}]*) \}\}/", "<?php $1 ?>", $view_content); // run php function in view
-        
+
         eval("?>" . $view_content . "<?php ");
 
     }

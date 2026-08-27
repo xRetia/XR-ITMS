@@ -119,6 +119,8 @@ class CwmpHandler {
         if (!empty($commands)) {
             $this->createSession($sessionKey, $serialNumber, $namespace, $commands);
             $this->database->writeLog('session_queued', 'Queued ' . count($commands) . ' ACS command(s)', $serialNumber);
+        } elseif ($this->isTransferCompleteEvent($eventCode) && $this->resumePendingDownloadSession($serialNumber, $sessionKey, $namespace)) {
+            $this->database->writeLog('download_session_resumed', 'Matched pending Download to transfer-complete Inform', $serialNumber);
         } else {
             $this->deleteSession($sessionKey);
         }
@@ -228,17 +230,25 @@ class CwmpHandler {
         $serialNumber = $session['serial_number'] ?? 'acs';
         $this->database->writeLog(strtolower($method), $rawPost, $serialNumber);
         if ($success && $session && $this->deviceManager) {
-            $records = $this->parseParameterRecords($rawPost, $method);
-            if (!empty($records)) {
-                $this->deviceManager->cacheRpcResponse($serialNumber, $records);
+            if ($method === 'GetRPCMethodsResponse') {
+                $methods = $this->parseRpcMethods($rawPost);
+                if (!empty($methods)) {
+                    $this->deviceManager->cacheRpcMethods($serialNumber, $methods);
+                }
+            } else {
+                $records = $this->parseParameterRecords($rawPost, $method);
+                if (!empty($records)) {
+                    $this->deviceManager->cacheRpcResponse($serialNumber, $records);
+                }
             }
         }
         $activeCommand = $this->getActiveCommand($session);
-        if (($activeCommand['method'] ?? '') === 'Download' && $method === 'DownloadResponse' && $success) {
-            // The image transfer itself is asynchronous; wait for TransferComplete.
+        if (in_array($activeCommand['method'] ?? '', ['Download', 'Upload'], true)
+            && in_array($method, ['DownloadResponse', 'UploadResponse'], true) && $success) {
+            // File transfers are asynchronous; wait for TransferComplete.
             return $this->emptyHttpResponse();
         }
-        $this->completeActiveCommand($sessionKey, $success, $method);
+        $this->completeActiveCommand($sessionKey, $success, $this->responseDetail($rawPost, $method));
         return $this->dispatchNextCommand($sessionKey);
     }
 
@@ -291,7 +301,7 @@ class CwmpHandler {
             $this->deviceManager->cacheRpcResponse($session['serial_number'], $command['parameter_attributes']);
         }
         if (!empty($command['task_id'])) {
-            $this->markTaskComplete($command, $success);
+            $this->markTaskComplete($command, $success, $detail);
         }
     }
 
@@ -340,6 +350,38 @@ class CwmpHandler {
             'execution_id' => (int)($task['execution_id'] ?? 0)
         ];
 
+        if ($taskType === 'get_rpc_methods') {
+            return array_merge($base, ['method' => 'GetRPCMethods']);
+        }
+        if ($taskType === 'add_object') {
+            $objectName = $this->normalizeObjectPath($taskParams['object_name'] ?? '');
+            if ($objectName === '') {
+                return null;
+            }
+            return array_merge($base, [
+                'method' => 'AddObject',
+                'object_name' => $objectName,
+                'parameter_key' => (string)($taskParams['parameter_key'] ?? ('task-' . ($task['id'] ?? time())))
+            ]);
+        }
+        if ($taskType === 'delete_object') {
+            $objectName = $this->normalizeObjectPath($taskParams['object_name'] ?? '');
+            if ($objectName === '') {
+                return null;
+            }
+            return array_merge($base, [
+                'method' => 'DeleteObject',
+                'object_name' => $objectName,
+                'parameter_key' => (string)($taskParams['parameter_key'] ?? ('task-' . ($task['id'] ?? time())))
+            ]);
+        }
+        if ($taskType === 'schedule_inform') {
+            $delay = $taskParams['delay_seconds'] ?? null;
+            if ($delay === null || filter_var($delay, FILTER_VALIDATE_INT) === false || (int)$delay < 0) {
+                return null;
+            }
+            return array_merge($base, ['method' => 'ScheduleInform', 'delay_seconds' => (int)$delay]);
+        }
         if ($taskType === 'reboot') {
             return array_merge($base, [
                 'method' => 'Reboot',
@@ -466,6 +508,21 @@ class CwmpHandler {
                 'command_key' => 'task-' . ($task['id'] ?? time())
             ]);
         }
+        if ($taskType === 'upload') {
+            $url = trim((string)($taskParams['url'] ?? ''));
+            if ($url === '' || !preg_match('#^https?://#i', $url)) {
+                return null;
+            }
+            return array_merge($base, [
+                'method' => 'Upload',
+                'file_type' => (string)($taskParams['file_type'] ?? '3 Vendor Configuration File'),
+                'url' => $url,
+                'username' => (string)($taskParams['username'] ?? ''),
+                'password' => (string)($taskParams['password'] ?? ''),
+                'delay_seconds' => max(0, (int)($taskParams['delay_seconds'] ?? 0)),
+                'command_key' => 'task-' . ($task['id'] ?? time())
+            ]);
+        }
 
         return null;
     }
@@ -479,7 +536,7 @@ class CwmpHandler {
         $stmt->execute([$task['execution_id']]);
     }
 
-    private function markTaskComplete(array $command, $success) {
+    private function markTaskComplete(array $command, $success, $detail = '') {
         $db = $this->database->getDb();
         if (!$db || empty($command['task_id'])) {
             return;
@@ -488,8 +545,13 @@ class CwmpHandler {
         $executionId = (int)($command['execution_id'] ?? 0);
 
         if ($executionId > 0) {
+            $resultMessage = trim((string)$detail);
+            if ($resultMessage === '') {
+                $resultMessage = $success ? 'CWMP response accepted' : 'CWMP RPC fault or failure';
+            }
+            $resultMessage = substr($resultMessage, 0, 255);
             $stmt = $db->prepare("UPDATE task_executions SET execution_status = ?, result_message = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
-            $stmt->execute([$success ? 'success' : 'failed', $success ? 'CWMP response accepted' : 'CWMP RPC fault or failure', $executionId]);
+            $stmt->execute([$success ? 'success' : 'failed', $resultMessage, $executionId]);
             $counts = $db->prepare("SELECT
                 SUM(CASE WHEN execution_status = 'success' THEN 1 ELSE 0 END) AS success_count,
                 SUM(CASE WHEN execution_status = 'failed' THEN 1 ELSE 0 END) AS fail_count,
@@ -592,6 +654,14 @@ class CwmpHandler {
         return $result;
     }
 
+    private function normalizeObjectPath($objectName) {
+        $objectName = trim((string)$objectName);
+        if (!preg_match('/^(Device|InternetGatewayDevice)(?:\.[A-Za-z0-9_-]+)+\.?$/', $objectName)) {
+            return '';
+        }
+        return substr($objectName, -1) === '.' ? $objectName : $objectName . '.';
+    }
+
     private function normalizeParameterNames($names) {
         if (is_string($names)) {
             $names = preg_split('/[\\r\\n,]+/', $names, -1, PREG_SPLIT_NO_EMPTY);
@@ -641,6 +711,46 @@ class CwmpHandler {
             ];
         }
         return $result;
+    }
+
+    private function parseRpcMethods($xml) {
+        libxml_use_internal_errors(true);
+        $dom = new DOMDocument();
+        if (!@$dom->loadXML($xml, LIBXML_NONET | LIBXML_NOCDATA)) {
+            libxml_clear_errors();
+            libxml_use_internal_errors(false);
+            return [];
+        }
+        $xpath = new DOMXPath($dom);
+        $methods = [];
+        foreach ($xpath->query('//*[local-name()="MethodList"]/*') as $node) {
+            $method = trim($node->textContent);
+            if (preg_match('/^[A-Za-z][A-Za-z0-9]*$/', $method)) {
+                $methods[$method] = true;
+            }
+        }
+        libxml_clear_errors();
+        libxml_use_internal_errors(false);
+        return array_keys($methods);
+    }
+
+    private function responseDetail($xml, $method) {
+        if ($method === 'AddObjectResponse') {
+            libxml_use_internal_errors(true);
+            $dom = new DOMDocument();
+            if (@$dom->loadXML($xml, LIBXML_NONET | LIBXML_NOCDATA)) {
+                $xpath = new DOMXPath($dom);
+                $instance = $xpath->query('//*[local-name()="InstanceNumber"]')->item(0);
+                if ($instance && trim($instance->textContent) !== '') {
+                    libxml_clear_errors();
+                    libxml_use_internal_errors(false);
+                    return 'AddObjectResponse: instance ' . trim($instance->textContent);
+                }
+            }
+            libxml_clear_errors();
+            libxml_use_internal_errors(false);
+        }
+        return $method;
     }
 
     private function parseParameterRecords($xml, $method) {
@@ -854,6 +964,22 @@ class CwmpHandler {
 
     private function generateCommandRequest(array $command, $requestId, $namespace) {
         $method = $command['method'] ?? '';
+        if ($method === 'GetRPCMethods') {
+            return $this->generateEnvelope('<cwmp:GetRPCMethods/>', $requestId, $namespace);
+        }
+        if ($method === 'AddObject') {
+            $body = '<cwmp:AddObject><ObjectName>' . $this->xml($command['object_name'] ?? '') . '</ObjectName>' .
+                '<ParameterKey>' . $this->xml($command['parameter_key'] ?? '') . '</ParameterKey></cwmp:AddObject>';
+            return $this->generateEnvelope($body, $requestId, $namespace);
+        }
+        if ($method === 'DeleteObject') {
+            $body = '<cwmp:DeleteObject><ObjectName>' . $this->xml($command['object_name'] ?? '') . '</ObjectName>' .
+                '<ParameterKey>' . $this->xml($command['parameter_key'] ?? '') . '</ParameterKey></cwmp:DeleteObject>';
+            return $this->generateEnvelope($body, $requestId, $namespace);
+        }
+        if ($method === 'ScheduleInform') {
+            return $this->generateEnvelope('<cwmp:ScheduleInform><DelaySeconds>' . (int)($command['delay_seconds'] ?? 0) . '</DelaySeconds></cwmp:ScheduleInform>', $requestId, $namespace);
+        }
         if ($method === 'SetParameterValues') {
             return $this->generateSetParameterValuesRequest($command['params'] ?? [], $requestId, $namespace);
         }
@@ -902,6 +1028,17 @@ class CwmpHandler {
                 $body .= '</AccessList></cwmp:SetParameterAttributesStruct>';
             }
             $body .= '</cwmp:ParameterList></cwmp:SetParameterAttributes>';
+            return $this->generateEnvelope($body, $requestId, $namespace);
+        }
+        if ($method === 'Upload') {
+            $body = '<cwmp:Upload>' .
+                '<CommandKey>' . $this->xml($command['command_key'] ?? '') . '</CommandKey>' .
+                '<FileType>' . $this->xml($command['file_type'] ?? '3 Vendor Configuration File') . '</FileType>' .
+                '<URL>' . $this->xml($command['url'] ?? '') . '</URL>' .
+                '<Username>' . $this->xml($command['username'] ?? '') . '</Username>' .
+                '<Password>' . $this->xml($command['password'] ?? '') . '</Password>' .
+                '<DelaySeconds>' . (int)($command['delay_seconds'] ?? 0) . '</DelaySeconds>' .
+                '</cwmp:Upload>';
             return $this->generateEnvelope($body, $requestId, $namespace);
         }
         if ($method === 'Download') {
@@ -1135,6 +1272,42 @@ class CwmpHandler {
 
     private function isBootstrapEvent($eventCode) {
         return strpos($eventCode, '0 BOOTSTRAP') !== false || strpos($eventCode, 'BOOTSTRAP') !== false || strpos($eventCode, '6 CONNECTION REQUEST') !== false;
+    }
+
+    private function isTransferCompleteEvent($eventCode) {
+        return strpos($eventCode, '7 TRANSFER COMPLETE') !== false || strpos($eventCode, 'M DOWNLOAD') !== false;
+    }
+
+    /**
+     * A Download or Upload response and its TransferComplete may be delivered in different
+     * CWMP sessions. Re-associate an active transfer by serial number instead of
+     * relying only on the source IP/User-Agent session key.
+     */
+    private function resumePendingDownloadSession($serialNumber, $newSessionKey, $namespace) {
+        $db = $this->database->getDb();
+        if (!$db || $serialNumber === '') {
+            return false;
+        }
+        $stmt = $db->prepare('SELECT * FROM acs_sessions WHERE serial_number = ? AND expires_at >= ? ORDER BY updated_at DESC');
+        $stmt->execute([$serialNumber, date('Y-m-d H:i:s')]);
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $session) {
+            $commands = json_decode($session['commands_json'] ?? '[]', true);
+            $activeIndex = (int)($session['active_command_index'] ?? -1);
+            $active = is_array($commands) && isset($commands[$activeIndex]) ? $commands[$activeIndex] : [];
+            if (!in_array($active['method'] ?? '', ['Download', 'Upload'], true) || ($active['status'] ?? '') !== 'sent') {
+                continue;
+            }
+            $oldSessionKey = $session['session_key'];
+            if ($oldSessionKey !== $newSessionKey) {
+                $this->deleteSession($newSessionKey);
+                $move = $db->prepare('UPDATE acs_sessions SET session_key = ?, cwmp_namespace = ?, expires_at = ?, updated_at = CURRENT_TIMESTAMP WHERE session_key = ?');
+                $move->execute([$newSessionKey, $namespace, date('Y-m-d H:i:s', time() + self::SESSION_TTL), $oldSessionKey]);
+            } else {
+                $this->updateSession($oldSessionKey, $commands, (int)$session['next_command_index'], $activeIndex);
+            }
+            return true;
+        }
+        return false;
     }
 
     private function settingEnabled(array $settings, $key, $default) {

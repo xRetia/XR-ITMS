@@ -118,7 +118,7 @@ $db = $database->getDb();
 assertTrue($db instanceof PDO, 'SQLite database initialization failed');
 $defaultAdmin = $db->query("SELECT password FROM admin_users WHERE username = 'admin' AND status = 1")->fetchColumn();
 assertTrue(is_string($defaultAdmin) && password_verify('admin123', $defaultAdmin), 'SQLite default admin credentials must match the documented account');
-foreach (['cpe_devices', 'cpe_parameters', 'acs_sessions', 'task_executions', 'task_queue'] as $table) {
+foreach (['cpe_devices', 'cpe_parameters', 'cpe_rpc_methods', 'acs_sessions', 'task_executions', 'task_queue'] as $table) {
     assertTrue((int)scalar($db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", [$table]) === 1, "Required table {$table} was not created");
 }
 
@@ -128,6 +128,21 @@ $handler->setConfigManager($config);
 $devices = new DeviceManager($database, $config);
 $devices->setCwmpHandler($handler);
 $handler->setDeviceManager($devices);
+$taskManager = new TaskManager($database, $handler);
+
+$db->prepare("INSERT INTO cpe_devices (serial_number, manufacturer, product_class, isp_type, data_model, status) VALUES (?, ?, ?, ?, ?, 1)")
+    ->execute(['DEFERRED-TASK-001', 'Huawei', 'ONT-Test', 'CTC', 'TR181']);
+$deferredDeviceId = (int)$db->lastInsertId();
+$deferredTask = $taskManager->createTask([
+    'task_name' => '等待周期上报的读取任务',
+    'task_type' => 'get_params',
+    'device_ids' => json_encode([$deferredDeviceId]),
+    'task_params' => json_encode(['parameter_names' => ['Device.DeviceInfo.SoftwareVersion']])
+]);
+assertTrue(($deferredTask['code'] ?? 500) === 0, 'A task for a device without ConnectionRequest URL must be created');
+$deferredTaskId = (int)$deferredTask['data']['task_id'];
+assertTrue(scalar($db, 'SELECT task_status FROM task_queue WHERE id = ?', [$deferredTaskId]) === 'processing', 'A task without ConnectionRequest URL must wait in processing state');
+assertTrue(scalar($db, 'SELECT execution_status FROM task_executions WHERE task_id = ?', [$deferredTaskId]) === 'pending', 'A task without ConnectionRequest URL must remain eligible for the next Inform');
 
 assertTrue($handler->normalizeManufacturer('Huawei Technologies Co., Ltd.') === 'Huawei', 'Huawei normalization failed');
 assertTrue($handler->normalizeManufacturer('ZTE Corporation') === 'ZTE', 'ZTE normalization failed');
@@ -228,6 +243,53 @@ assertTrue($handler->processRequest(responseXml('SetParameterAttributesResponse'
 assertTrue((int)scalar($db, 'SELECT notification FROM cpe_parameters WHERE device_id = ? AND parameter_name = ?', [$huaweiId, 'Device.WiFi.SSID.1.SSID']) === 0, 'Successful SetParameterAttributes must refresh the cached notification');
 
 $db->prepare("INSERT INTO task_queue (task_name, task_type, device_ids, task_params, task_status) VALUES (?, ?, ?, ?, 'processing')")
+    ->execute(['发现 CPE RPC 能力', 'get_rpc_methods', json_encode([$huaweiId]), '{}']);
+$methodsTaskId = (int)$db->lastInsertId();
+$db->prepare("INSERT INTO task_executions (task_id, device_id, execution_status) VALUES (?, ?, 'triggered')")->execute([$methodsTaskId, $huaweiId]);
+$methodsServer = ['REMOTE_ADDR' => '198.51.100.17', 'REMOTE_PORT' => '31107', 'HTTP_USER_AGENT' => 'XR-ITMS-rpc-methods-test', 'HTTP_HOST' => 'acs.example.test', 'REQUEST_URI' => '/ACS', 'SCRIPT_NAME' => '/ACS'];
+assertTrue($handler->processRequest($getInform, '', $methodsServer)['status'] === 200, 'RPC methods Inform must succeed');
+$methodsCommand = $handler->processRequest('', '', $methodsServer);
+assertTrue(strpos($methodsCommand['body'], '<cwmp:GetRPCMethods/>') !== false, 'Capability task must generate GetRPCMethods');
+$methodsResponse = responseXml('GetRPCMethodsResponse', '<MethodList><string>Inform</string><string>GetParameterValues</string><string>SetParameterValues</string><string>AddObject</string><string>DeleteObject</string><string>ScheduleInform</string></MethodList>');
+assertTrue($handler->processRequest($methodsResponse, '', $methodsServer)['status'] === 204, 'GetRPCMethodsResponse must close the session');
+$cachedMethods = array_column($devices->getRpcMethods($huaweiId), 'method_name');
+assertTrue(in_array('AddObject', $cachedMethods, true) && in_array('ScheduleInform', $cachedMethods, true), 'CPE RPC capability list must be cached');
+
+$db->prepare("INSERT INTO task_queue (task_name, task_type, device_ids, task_params, task_status) VALUES (?, ?, ?, ?, 'processing')")
+    ->execute(['创建端口映射实例', 'add_object', json_encode([$huaweiId]), json_encode(['object_name' => 'Device.NAT.PortMapping.'])]);
+$addTaskId = (int)$db->lastInsertId();
+$db->prepare("INSERT INTO task_executions (task_id, device_id, execution_status) VALUES (?, ?, 'triggered')")->execute([$addTaskId, $huaweiId]);
+$addServer = ['REMOTE_ADDR' => '198.51.100.18', 'REMOTE_PORT' => '31108', 'HTTP_USER_AGENT' => 'XR-ITMS-add-object-test', 'HTTP_HOST' => 'acs.example.test', 'REQUEST_URI' => '/ACS', 'SCRIPT_NAME' => '/ACS'];
+assertTrue($handler->processRequest($getInform, '', $addServer)['status'] === 200, 'AddObject Inform must succeed');
+$addCommand = $handler->processRequest('', '', $addServer);
+assertTrue(strpos($addCommand['body'], '<cwmp:AddObject>') !== false && strpos($addCommand['body'], '<ObjectName>Device.NAT.PortMapping.</ObjectName>') !== false, 'AddObject task must generate a normalized object path');
+assertTrue($handler->processRequest(responseXml('AddObjectResponse', '<InstanceNumber>7</InstanceNumber><Status>0</Status>'), '', $addServer)['status'] === 204, 'AddObjectResponse must close the session');
+assertTrue(scalar($db, 'SELECT task_status FROM task_queue WHERE id = ?', [$addTaskId]) === 'done', 'AddObject task must complete after CPE acceptance');
+assertTrue(strpos((string)scalar($db, 'SELECT result_message FROM task_executions WHERE task_id = ?', [$addTaskId]), 'instance 7') !== false, 'AddObject instance number must be retained in task result');
+
+$db->prepare("INSERT INTO task_queue (task_name, task_type, device_ids, task_params, task_status) VALUES (?, ?, ?, ?, 'processing')")
+    ->execute(['删除端口映射实例', 'delete_object', json_encode([$huaweiId]), json_encode(['object_name' => 'Device.NAT.PortMapping.7.'])]);
+$deleteTaskId = (int)$db->lastInsertId();
+$db->prepare("INSERT INTO task_executions (task_id, device_id, execution_status) VALUES (?, ?, 'triggered')")->execute([$deleteTaskId, $huaweiId]);
+$deleteServer = ['REMOTE_ADDR' => '198.51.100.19', 'REMOTE_PORT' => '31109', 'HTTP_USER_AGENT' => 'XR-ITMS-delete-object-test', 'HTTP_HOST' => 'acs.example.test', 'REQUEST_URI' => '/ACS', 'SCRIPT_NAME' => '/ACS'];
+assertTrue($handler->processRequest($getInform, '', $deleteServer)['status'] === 200, 'DeleteObject Inform must succeed');
+$deleteCommand = $handler->processRequest('', '', $deleteServer);
+assertTrue(strpos($deleteCommand['body'], '<cwmp:DeleteObject>') !== false && strpos($deleteCommand['body'], 'Device.NAT.PortMapping.7.') !== false, 'DeleteObject task must generate an instance object path');
+assertTrue($handler->processRequest(responseXml('DeleteObjectResponse', '<Status>0</Status>'), '', $deleteServer)['status'] === 204, 'DeleteObjectResponse must close the session');
+assertTrue(scalar($db, 'SELECT task_status FROM task_queue WHERE id = ?', [$deleteTaskId]) === 'done', 'DeleteObject task must complete after CPE acceptance');
+
+$db->prepare("INSERT INTO task_queue (task_name, task_type, device_ids, task_params, task_status) VALUES (?, ?, ?, ?, 'processing')")
+    ->execute(['计划 CPE 上报', 'schedule_inform', json_encode([$huaweiId]), json_encode(['delay_seconds' => 120])]);
+$scheduleTaskId = (int)$db->lastInsertId();
+$db->prepare("INSERT INTO task_executions (task_id, device_id, execution_status) VALUES (?, ?, 'triggered')")->execute([$scheduleTaskId, $huaweiId]);
+$scheduleServer = ['REMOTE_ADDR' => '198.51.100.21', 'REMOTE_PORT' => '31110', 'HTTP_USER_AGENT' => 'XR-ITMS-schedule-inform-test', 'HTTP_HOST' => 'acs.example.test', 'REQUEST_URI' => '/ACS', 'SCRIPT_NAME' => '/ACS'];
+assertTrue($handler->processRequest($getInform, '', $scheduleServer)['status'] === 200, 'ScheduleInform Inform must succeed');
+$scheduleCommand = $handler->processRequest('', '', $scheduleServer);
+assertTrue(strpos($scheduleCommand['body'], '<cwmp:ScheduleInform>') !== false && strpos($scheduleCommand['body'], '<DelaySeconds>120</DelaySeconds>') !== false, 'ScheduleInform task must generate the requested delay');
+assertTrue($handler->processRequest(responseXml('ScheduleInformResponse'), '', $scheduleServer)['status'] === 204, 'ScheduleInformResponse must close the session');
+assertTrue(scalar($db, 'SELECT task_status FROM task_queue WHERE id = ?', [$scheduleTaskId]) === 'done', 'ScheduleInform task must complete after CPE acceptance');
+
+$db->prepare("INSERT INTO task_queue (task_name, task_type, device_ids, task_params, task_status) VALUES (?, ?, ?, ?, 'processing')")
     ->execute(['固件升级', 'firmware_upgrade', json_encode([$huaweiId]), json_encode(['url' => 'https://firmware.example.test/ont.bin'])]);
 $downloadTaskId = (int)$db->lastInsertId();
 $db->prepare("INSERT INTO task_executions (task_id, device_id, execution_status) VALUES (?, ?, 'triggered')")
@@ -238,10 +300,31 @@ $downloadCommand = $handler->processRequest('', '', $downloadServer);
 assertTrue(strpos($downloadCommand['body'], '<cwmp:Download>') !== false, 'Firmware task must generate Download');
 assertTrue($handler->processRequest(responseXml('DownloadResponse', '<Status>1</Status>'), '', $downloadServer)['status'] === 204, 'DownloadResponse must not mark transfer complete');
 assertTrue(scalar($db, 'SELECT task_status FROM task_queue WHERE id = ?', [$downloadTaskId]) === 'processing', 'Firmware task must wait for TransferComplete');
-$transfer = $handler->processRequest(responseXml('TransferComplete', '<CommandKey>task</CommandKey><FaultStruct><FaultCode>0</FaultCode><FaultString>Success</FaultString></FaultStruct>'), '', $downloadServer);
+$transferServer = ['REMOTE_ADDR' => '198.51.100.220', 'REMOTE_PORT' => '32220', 'HTTP_USER_AGENT' => 'XR-ITMS-transfer-after-ip-change', 'HTTP_HOST' => 'acs.example.test', 'REQUEST_URI' => '/ACS', 'SCRIPT_NAME' => '/ACS'];
+$transferInform = str_replace('0 BOOTSTRAP', '7 TRANSFER COMPLETE', $getInform);
+$transferInformResponse = $handler->processRequest($transferInform, '', $transferServer);
+assertTrue($transferInformResponse['status'] === 200 && strpos($transferInformResponse['body'], 'InformResponse') !== false, 'A later transfer-complete Inform must resume the pending Download session');
+$transfer = $handler->processRequest(responseXml('TransferComplete', '<CommandKey>task</CommandKey><FaultStruct><FaultCode>0</FaultCode><FaultString>Success</FaultString></FaultStruct>'), '', $transferServer);
 assertTrue($transfer['status'] === 200 && strpos($transfer['body'], 'TransferCompleteResponse') !== false, 'TransferComplete must be acknowledged');
 assertTrue(scalar($db, 'SELECT task_status FROM task_queue WHERE id = ?', [$downloadTaskId]) === 'done', 'Firmware task must complete only after TransferComplete');
 
+$db->prepare("INSERT INTO task_queue (task_name, task_type, device_ids, task_params, task_status) VALUES (?, ?, ?, ?, 'processing')")
+    ->execute(['回传设备配置', 'upload', json_encode([$huaweiId]), json_encode(['url' => 'https://collector.example.test/cwmp/upload'])]);
+$uploadTaskId = (int)$db->lastInsertId();
+$db->prepare("INSERT INTO task_executions (task_id, device_id, execution_status) VALUES (?, ?, 'triggered')")->execute([$uploadTaskId, $huaweiId]);
+$uploadServer = ['REMOTE_ADDR' => '198.51.100.22', 'REMOTE_PORT' => '31111', 'HTTP_USER_AGENT' => 'XR-ITMS-upload-test', 'HTTP_HOST' => 'acs.example.test', 'REQUEST_URI' => '/ACS', 'SCRIPT_NAME' => '/ACS'];
+assertTrue($handler->processRequest($getInform, '', $uploadServer)['status'] === 200, 'Upload task Inform must succeed');
+$uploadCommand = $handler->processRequest('', '', $uploadServer);
+assertTrue(strpos($uploadCommand['body'], '<cwmp:Upload>') !== false && strpos($uploadCommand['body'], 'https://collector.example.test/cwmp/upload') !== false, 'Upload task must generate an Upload RPC');
+assertTrue($handler->processRequest(responseXml('UploadResponse', '<Status>1</Status>'), '', $uploadServer)['status'] === 204, 'UploadResponse must defer completion until TransferComplete');
+assertTrue(scalar($db, 'SELECT task_status FROM task_queue WHERE id = ?', [$uploadTaskId]) === 'processing', 'Upload task must remain processing before TransferComplete');
+$uploadTransferServer = ['REMOTE_ADDR' => '198.51.100.221', 'REMOTE_PORT' => '32221', 'HTTP_USER_AGENT' => 'XR-ITMS-upload-transfer-test', 'HTTP_HOST' => 'acs.example.test', 'REQUEST_URI' => '/ACS', 'SCRIPT_NAME' => '/ACS'];
+$uploadTransferInform = str_replace('0 BOOTSTRAP', '7 TRANSFER COMPLETE', $getInform);
+assertTrue($handler->processRequest($uploadTransferInform, '', $uploadTransferServer)['status'] === 200, 'Upload transfer-complete Inform must resume the active Upload session');
+$uploadTransfer = $handler->processRequest(responseXml('TransferComplete', '<CommandKey>task</CommandKey><FaultStruct><FaultCode>0</FaultCode><FaultString>Success</FaultString></FaultStruct>'), '', $uploadTransferServer);
+assertTrue($uploadTransfer['status'] === 200 && strpos($uploadTransfer['body'], 'TransferCompleteResponse') !== false, 'Upload TransferComplete must be acknowledged');
+assertTrue(scalar($db, 'SELECT task_status FROM task_queue WHERE id = ?', [$uploadTaskId]) === 'done', 'Upload task must complete only after TransferComplete');
+
 assertTrue($handler->processRequest('', '', ['REMOTE_ADDR' => '203.0.113.1', 'REMOTE_PORT' => '1'])['status'] === 204, 'Unmatched empty CPE request must return HTTP 204');
 
-echo "ACS regression suite passed: standard session flow, typed RPCs, vendor normalization, task lifecycle, and download completion.\n";
+echo "ACS regression suite passed: sessions, registration, vendor normalization, RPC tree, capability discovery, object lifecycle, scheduled Inform, task lifecycle, and file transfer completion.\n";

@@ -85,11 +85,22 @@ CREATE TABLE IF NOT EXISTS `cpe_parameters` (
   KEY `idx_cpe_parameters_device_name` (`device_id`,`parameter_name`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='CPE RPC参数树缓存';
 
+-- CPE 支持的 CWMP RPC 方法缓存：由 GetRPCMethodsResponse 回写
+CREATE TABLE IF NOT EXISTS `cpe_rpc_methods` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `device_id` int(11) NOT NULL,
+  `method_name` varchar(128) NOT NULL,
+  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_cpe_rpc_method` (`device_id`,`method_name`),
+  KEY `idx_cpe_rpc_methods_device` (`device_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='CPE支持的CWMP RPC方法缓存';
+
 -- 批量任务表（task_queue）
 CREATE TABLE IF NOT EXISTS `task_queue` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `task_name` varchar(64) NOT NULL COMMENT '任务名称',
-  `task_type` varchar(32) NOT NULL COMMENT '任务类型：reboot/factory_reset/set_password/set_params/get_params/get_parameter_names/get_parameter_attributes/set_parameter_attributes/firmware_upgrade/push_template',
+  `task_type` varchar(32) NOT NULL COMMENT '任务类型：get_rpc_methods/reboot/factory_reset/set_password/set_params/get_params/get_parameter_names/get_parameter_attributes/set_parameter_attributes/add_object/delete_object/schedule_inform/firmware_upgrade/upload/push_template',
   `device_ids` text NOT NULL COMMENT '目标设备ID列表JSON',
   `task_params` text COMMENT '任务参数JSON（如新密码、配置参数）',
   `task_status` enum('pending','processing','done','failed') DEFAULT 'pending' COMMENT '任务状态',

@@ -134,6 +134,15 @@ class Database {
         )");
         $this->db->exec("CREATE INDEX IF NOT EXISTS idx_cpe_parameters_device_name ON cpe_parameters(device_id, parameter_name)");
 
+        $this->db->exec("CREATE TABLE IF NOT EXISTS cpe_rpc_methods (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            device_id INTEGER NOT NULL,
+            method_name TEXT NOT NULL,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(device_id, method_name)
+        )");
+        $this->db->exec("CREATE INDEX IF NOT EXISTS idx_cpe_rpc_methods_device ON cpe_rpc_methods(device_id)");
+
         $this->db->exec("CREATE TABLE IF NOT EXISTS task_executions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             task_id INTEGER NOT NULL,
@@ -215,6 +224,16 @@ class Database {
             PRIMARY KEY (id),
             UNIQUE KEY uq_cpe_parameter (device_id, parameter_name),
             KEY idx_cpe_parameters_device_name (device_id, parameter_name)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $this->db->exec("CREATE TABLE IF NOT EXISTS cpe_rpc_methods (
+            id INT NOT NULL AUTO_INCREMENT,
+            device_id INT NOT NULL,
+            method_name VARCHAR(128) NOT NULL,
+            updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uq_cpe_rpc_method (device_id, method_name),
+            KEY idx_cpe_rpc_methods_device (device_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
         $this->db->exec("CREATE TABLE IF NOT EXISTS task_executions (

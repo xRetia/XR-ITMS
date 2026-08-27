@@ -42,7 +42,9 @@ XR-ITMS (XREITA's TR-069 ITMS Server) is a lightweight ACS (Auto Configuration S
 - **Carrier Registration Completion**: Sends the reported CTC, CU, or CMCC registration-complete leaves and marks local registration only after a successful CPE response
 - **Super-Admin Password Delivery**: Selects carrier passwords through vendor candidate paths and writes only private password leaves explicitly reported by the CPE
 - **RPC Parameter Tree**: Caches Inform and parameter-RPC data; supports tree discovery, value reads, writable-node edits, and notification attribute read/write
-- **Batch Operations**: Supports reboot, factory reset, parameter read/write, password reset, template push, and firmware download, with per-device trigger and CWMP completion tracking
+- **Batch Operations**: Supports RPC capability discovery, reboot, factory reset, parameter read/write, password reset, template push, object creation/deletion, scheduled Inform, firmware download, and configuration/log upload with per-device trigger and CWMP completion tracking
+- **Capability and Instance Management**: Caches each CPE's `GetRPCMethods` result; supports `AddObject`, `DeleteObject`, `ScheduleInform`, and `Upload`, retaining instance numbers and CPE response details
+- **Reliable Task Delivery**: A ConnectionRequest is treated as an optimization; unreachable devices remain eligible on their next Periodic Inform, while Download/Upload transfers can resume across a later TransferComplete Inform session
 - **Web Dashboard**: Bootstrap-based device interface with a filterable, editable RPC parameter tree
 
 ## Requirements
@@ -141,7 +143,7 @@ Using Nginx, please refer to the Nginx Configuration section.
 ### Accessing the Dashboard
 
 - Admin Panel: `http://your-server:7547/admin`
-- TR-069 Endpoint: `http://your-server:7547/index.php`
+- TR-069 Endpoint: `http://your-server:7547/ACS` (also accepts `/acs` and `/ACS-server/ACS`)
 
 ### Managing Devices
 
@@ -161,7 +163,7 @@ php tests/acs_regression.php
 php tests/acs_keepalive_client.php <host> <port>
 ```
 
-The regression suite covers Huawei, ZTE, FiberHome, and YouHua normalization; CTC/CU/CMCC registration-complete leaves; super-admin password candidates; TR-098/TR-181 sessions; RPC-tree discovery/read/write/attributes; task completion; and firmware `TransferComplete`. The HTTP smoke suite covers routing, Basic/Digest authentication, and queued command dispatch; the keep-alive client validates Inform, empty POST, RPC response, and final HTTP 204 on one TCP connection.
+The regression suite covers Huawei, ZTE, FiberHome, and YouHua normalization; CTC/CU/CMCC registration-complete leaves; super-admin password candidates; TR-098/TR-181 sessions; RPC-tree discovery/read/write/attributes; RPC capability discovery; object create/delete; scheduled Inform; task lifecycle; and cross-session Download/Upload `TransferComplete`. The HTTP smoke suite covers routing, Basic/Digest authentication, and queued command dispatch; the keep-alive client validates Inform, empty POST, RPC response, and final HTTP 204 on one TCP connection.
 
 ## Core Concepts
 

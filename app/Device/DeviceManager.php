@@ -205,6 +205,55 @@ class DeviceManager {
         return $result;
     }
 
+    /** Replace the cached GetRPCMethods capability list for a CPE. */
+    public function cacheRpcMethods($serialNumber, array $methods) {
+        $db = $this->database->getDb();
+        if (!$db || $serialNumber === '') {
+            return;
+        }
+        $stmt = $db->prepare('SELECT id FROM cpe_devices WHERE serial_number = ?');
+        $stmt->execute([$serialNumber]);
+        $deviceId = (int)$stmt->fetchColumn();
+        if ($deviceId <= 0) {
+            return;
+        }
+        $unique = [];
+        foreach ($methods as $method) {
+            $method = trim((string)$method);
+            if (preg_match('/^[A-Za-z][A-Za-z0-9]*$/', $method)) {
+                $unique[$method] = true;
+            }
+        }
+        if (empty($unique)) {
+            return;
+        }
+        $db->beginTransaction();
+        try {
+            $db->prepare('DELETE FROM cpe_rpc_methods WHERE device_id = ?')->execute([$deviceId]);
+            $insert = $db->prepare('INSERT INTO cpe_rpc_methods (device_id, method_name, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)');
+            foreach (array_keys($unique) as $method) {
+                $insert->execute([$deviceId, $method]);
+            }
+            $db->commit();
+        } catch (PDOException $e) {
+            if ($db->inTransaction()) {
+                $db->rollBack();
+            }
+            $this->database->writeLog('rpc_method_cache_error', $e->getMessage(), $serialNumber);
+        }
+    }
+
+    public function getRpcMethods($deviceId) {
+        $db = $this->database->getDb();
+        $deviceId = (int)$deviceId;
+        if (!$db || $deviceId <= 0) {
+            return [];
+        }
+        $stmt = $db->prepare('SELECT method_name, updated_at FROM cpe_rpc_methods WHERE device_id = ? ORDER BY method_name');
+        $stmt->execute([$deviceId]);
+        return $stmt->fetchAll(PDO::FETCH_ASSOC);
+    }
+
     public function isWritableParameter($serialNumber, $parameterName) {
         $db = $this->database->getDb();
         if (!$db || $serialNumber === '' || $parameterName === '') {

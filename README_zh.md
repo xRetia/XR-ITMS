@@ -42,7 +42,9 @@ XR-ITMS (XREITA's TR-069 ITMS Server) 是一个基于 TR-069 协议的轻量级 
 - **运营商注册完成**：按 CTC、CU、CMCC 模板下发设备实际 Inform 中出现的注册完成节点，并仅在 CPE 成功响应后标记本地已注册
 - **超级密码下发**：按运营商默认密码及厂商候选节点下发；只有设备明确上报的私有密码节点才会写入
 - **RPC 参数树**：缓存 Inform/参数 RPC 返回值；支持树枚举、参数读取、可写节点编辑下发及通知属性读取/设置
-- **批量操作**：支持重启、恢复出厂、参数读取、参数下发、密码重置、模板下发与固件下载任务；逐设备记录触发与 CWMP 完成状态
+- **批量操作**：支持 RPC 能力发现、重启、恢复出厂、参数读取/下发、密码重置、模板下发、对象实例创建/删除、计划上报、固件下载及配置/日志回传；逐设备记录触发与 CWMP 完成状态
+- **能力与实例管理**：缓存每台 CPE 的 `GetRPCMethods` 返回值；支持 `AddObject`、`DeleteObject`、`ScheduleInform` 与 `Upload`，并在 CPE 响应后保存实例号和任务结果
+- **可靠任务交付**：ConnectionRequest 不可达时任务保持等待状态，设备下一次 Periodic Inform 仍可执行；Download/Upload 可跨后续 TransferComplete Inform 会话完成
 - **Web 管理后台**：基于 Bootstrap 的设备管理界面，含可筛选、可编辑的 RPC 参数树
 
 ## 要求
@@ -141,7 +143,7 @@ php maidchan run -p 7547
 ### 访问管理后台
 
 - 管理面板：`http://your-server:7547/admin`
-- TR-069 端点：`http://your-server:7547/index.php`
+- TR-069 端点：`http://your-server:7547/ACS`（兼容 `/acs` 与 `/ACS-server/ACS`）
 
 ### 设备管理
 
@@ -161,7 +163,7 @@ php tests/acs_regression.php
 php tests/acs_keepalive_client.php <host> <port>
 ```
 
-回归套件覆盖华为、中兴、烽火、友华的厂商归一化、CTC/CU/CMCC 注册完成状态、超级密码候选节点、TR-098/TR-181 会话、RPC 树枚举/读取/下发/属性、任务状态和固件 `TransferComplete`。HTTP 冒烟测试覆盖路由、Basic/Digest 认证及排队命令下发；keep-alive 客户端验证单个 TCP 连接内的 Inform、空 POST、RPC 响应及 HTTP 204 收尾。
+回归套件覆盖华为、中兴、烽火、友华的厂商归一化、CTC/CU/CMCC 注册完成状态、超级密码候选节点、TR-098/TR-181 会话、RPC 树枚举/读取/下发/属性、RPC 能力发现、对象创建/删除、计划 Inform、任务状态及 Download/Upload 的跨会话 `TransferComplete`。HTTP 冒烟测试覆盖路由、Basic/Digest 认证及排队命令下发；keep-alive 客户端验证单个 TCP 连接内的 Inform、空 POST、RPC 响应及 HTTP 204 收尾。
 
 ## 核心概念
 
@@ -193,7 +195,7 @@ TR-069（CPE WAN 管理协议）是一种用于远程管理 CPE（客户 premise
 
 ## 支持设备
 
-XR-ITMS 已测试以下光猫设备：
+XR-ITMS 对以下型号系列提供参数映射与协议兼容目标。当前自动化回归使用代表性 Inform/CWMP 报文验证厂商识别和 TR-098/TR-181 互操作；生产部署前仍应对目标固件版本进行实体设备联调：
 
 ### 中国电信（CTC）
 

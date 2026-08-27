@@ -51,6 +51,9 @@ class AdminController {
             case 'rpc_tree':
                 $this->json(['code' => 0, 'data' => $this->deviceManager->getRpcTree($_GET['device_id'] ?? 0, $_GET['prefix'] ?? '')]);
                 break;
+            case 'rpc_methods':
+                $this->json(['code' => 0, 'data' => $this->deviceManager->getRpcMethods($_GET['device_id'] ?? 0)]);
+                break;
             case 'devices_by_filter':
                 $this->json(['code' => 0, 'data' => $this->deviceManager->getDevicesByFilter(
                     $_GET['isp_type'] ?? '',
