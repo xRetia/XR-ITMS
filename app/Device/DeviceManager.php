@@ -65,9 +65,9 @@ class DeviceManager {
                     data_model = :data_model,
                     software_version = :software_version,
                     hardware_version = :hardware_version,
-                    connection_request_url = :connection_request_url,
-                    connection_request_username = :connection_request_username,
-                    connection_request_password = :connection_request_password,
+                    connection_request_url = COALESCE(NULLIF(:connection_request_url, ''), connection_request_url),
+                    connection_request_username = COALESCE(NULLIF(:connection_request_username, ''), connection_request_username),
+                    connection_request_password = COALESCE(NULLIF(:connection_request_password, ''), connection_request_password),
                     last_inform_time = $timeExpr,
                     ip_address = :ip_address,
                     status = 1
@@ -93,7 +93,7 @@ class DeviceManager {
             ':ip_address' => $_SERVER['REMOTE_ADDR'] ?? ''
         ]);
         
-        return $db->lastInsertId();
+        return $exists ? (int)$exists['id'] : (int)$db->lastInsertId();
     }
     
     private function extractParamValue($paramList, $keys) {

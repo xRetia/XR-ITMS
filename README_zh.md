@@ -34,13 +34,14 @@ XR-ITMS (XREITA's TR-069 ITMS Server) 是一个基于 TR-069 协议的轻量级 
 
 ## 特性
 
-- **TR-069 协议栈**：完整支持 SOAP/HTTP 协议，处理 Inform、GetParameterValues、SetParameterValues、Reboot、Download 等 RPC 方法
+- **标准 TR-069 会话**：遵循 Inform → InformResponse → CPE 空 POST → ACS RPC 的单 SOAP Envelope 流程，支持 CWMP 1.0–1.2 命名空间
+- **认证兼容**：ACS 入站支持 HTTP Basic 与 Digest；ConnectionRequest 使用标准的已认证 HTTP GET
 - **多运营商支持**：内置电信、联通、移动参数模板
-- **多厂商支持**：兼容华为、中兴、烽火、CIOT 等主流厂商
+- **多厂商支持**：规范化识别华为、中兴、烽火、友华等常见上报名称，并兼容其 TR-098/TR-181 数据模型
 - **双数据模型**：支持 TR-098 (InternetGatewayDevice.) 和 TR-181 (Device.) 两种模型
 - **自动注册**：智能匹配设备参数，下发注册成功标志位完成设备注册
 - **密码管理**：重置光猫超级管理员密码
-- **批量操作**：支持批量重启、配置下发、密码重置任务
+- **批量操作**：支持重启、恢复出厂、参数读取、参数下发、密码重置、模板下发与固件下载任务；逐设备记录触发与 CWMP 完成状态
 - **Web 管理后台**：基于 Bootstrap 的设备管理界面
 
 ## 要求
@@ -147,6 +148,17 @@ php maidchan run -p 7547
 2. 进入设备管理页面
 3. 查看已连接设备及其状态
 4. 执行操作：重启、重置密码、配置参数
+
+## 测试
+
+在具备 PHP CLI 和 curl 的环境中，可运行以下测试：
+
+```bash
+php tests/acs_regression.php
+./tests/acs_http_smoke.sh
+```
+
+回归套件覆盖华为、中兴、烽火、友华的厂商归一化、TR-098/TR-181 注册会话、参数类型、任务状态和固件 `TransferComplete`。HTTP 冒烟测试覆盖路由、Basic/Digest 认证及排队命令下发。
 
 ## 核心概念
 

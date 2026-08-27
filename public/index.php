@@ -8,12 +8,13 @@
 error_reporting(0);
 ini_set('display_errors', 0);
 
-ini_set('session.save_path', dirname(__DIR__) . '/storage/tmp');
+$projectRoot = dirname(__DIR__);
+ini_set('session.save_path', $projectRoot . '/storage/tmp');
 date_default_timezone_set('Asia/Shanghai');
 session_start();
 
 // Load Libraries
-foreach (glob("../lib/*.php") as $filename) {
+foreach (glob($projectRoot . "/lib/*.php") as $filename) {
     require_once $filename;
 }
 
@@ -34,13 +35,13 @@ error_reporting(E_ALL & ~E_NOTICE);
 ini_set('display_errors', 0);
 
 // Load Apps
-foreach (glob("../app/*.php") as $filename) {
+foreach (glob($projectRoot . "/app/*.php") as $filename) {
     require_once $filename;
 }
 
 // Load Configuration files
 // Load other configuration files before route.inc.php
-foreach (glob("../conf/*.php") as $filename) {
+foreach (glob($projectRoot . "/conf/*.php") as $filename) {
     if (basename($filename) != 'route.inc.php') {
         require_once $filename;
     }
@@ -48,7 +49,7 @@ foreach (glob("../conf/*.php") as $filename) {
 // Create Router instance and load routes from route.inc.php
 global $MoeRouter;
 $MoeRouter = new MoeRouter();
-require_once "../conf/route.inc.php";
+require_once $projectRoot . "/conf/route.inc.php";
 
 $MoeApps = new MoeApps();
 $MoeApps->abort(404, '', 'Route Not Found!');

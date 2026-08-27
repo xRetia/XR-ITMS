@@ -26,6 +26,7 @@ class Database {
                 $this->db = new PDO($dsn, $dbConfig['username'], $dbConfig['password']);
             }
             $this->db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+            $this->initRuntimeTables();
         } catch (PDOException $e) {
             $this->writeLog('database_error', $e->getMessage());
         }
@@ -106,6 +107,30 @@ class Database {
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )");
         
+        $this->db->exec("CREATE TABLE IF NOT EXISTS acs_sessions (
+            session_key TEXT PRIMARY KEY,
+            serial_number TEXT NOT NULL,
+            cwmp_namespace TEXT NOT NULL,
+            commands_json TEXT NOT NULL,
+            next_command_index INTEGER NOT NULL DEFAULT 0,
+            active_command_index INTEGER NOT NULL DEFAULT -1,
+            expires_at TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        )");
+
+        $this->db->exec("CREATE TABLE IF NOT EXISTS task_executions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            task_id INTEGER NOT NULL,
+            device_id INTEGER NOT NULL,
+            execution_status TEXT NOT NULL DEFAULT 'pending',
+            result_message TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(task_id, device_id)
+        )");
+        $this->db->exec("CREATE INDEX IF NOT EXISTS idx_task_executions_status ON task_executions(task_id, execution_status)");
+
         $this->db->exec("CREATE TABLE IF NOT EXISTS admin_users (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             username TEXT UNIQUE NOT NULL,
@@ -130,6 +155,55 @@ class Database {
         $this->ensureSqliteColumn('isp_parameter_templates', 'connection_request_username', "TEXT DEFAULT 'RMS'");
         $this->ensureSqliteColumn('isp_parameter_templates', 'connection_request_password', "TEXT DEFAULT 'RMS'");
         $this->ensureSqliteColumn('cpe_devices', 'registered', "INTEGER DEFAULT 0");
+    }
+
+    /**
+     * Tables needed by the ACS runtime on both supported database engines.
+     * SQLite is initialized above; MySQL deployments may originate from older
+     * SQL files, so only additive and compatible migrations are applied here.
+     */
+    private function initRuntimeTables() {
+        if (!$this->db || $this->isSqlite) {
+            return;
+        }
+
+        $this->db->exec("CREATE TABLE IF NOT EXISTS acs_sessions (
+            session_key VARCHAR(128) NOT NULL,
+            serial_number VARCHAR(64) NOT NULL,
+            cwmp_namespace VARCHAR(128) NOT NULL,
+            commands_json LONGTEXT NOT NULL,
+            next_command_index INT NOT NULL DEFAULT 0,
+            active_command_index INT NOT NULL DEFAULT -1,
+            expires_at DATETIME NOT NULL,
+            created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (session_key),
+            KEY idx_acs_sessions_expiry (expires_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $this->db->exec("CREATE TABLE IF NOT EXISTS task_executions (
+            id INT NOT NULL AUTO_INCREMENT,
+            task_id INT NOT NULL,
+            device_id INT NOT NULL,
+            execution_status VARCHAR(16) NOT NULL DEFAULT 'pending',
+            result_message VARCHAR(255) DEFAULT NULL,
+            created_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uq_task_device (task_id, device_id),
+            KEY idx_task_execution_status (task_id, execution_status)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        try {
+            $this->db->exec("ALTER TABLE cpe_devices ADD COLUMN status TINYINT(1) NOT NULL DEFAULT 0");
+        } catch (PDOException $e) {
+            // Column already exists on current installations.
+        }
+        try {
+            $this->db->exec("ALTER TABLE task_queue MODIFY task_type VARCHAR(32) NOT NULL");
+        } catch (PDOException $e) {
+            // A missing legacy table is handled by the documented schema file.
+        }
     }
 
     private function ensureSqliteColumn($tableName, $columnName, $columnDefinition) {

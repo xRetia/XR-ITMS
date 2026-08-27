@@ -34,13 +34,14 @@ XR-ITMS (XREITA's TR-069 ITMS Server) is a lightweight ACS (Auto Configuration S
 
 ## Features
 
-- **TR-069 Protocol Stack**: Full support for SOAP/HTTP, handling Inform, GetParameterValues, SetParameterValues, Reboot, Download and other RPC methods
+- **Standards-Compliant TR-069 Session**: Uses the Inform → InformResponse → empty CPE POST → ACS RPC single-SOAP-envelope sequence and supports CWMP 1.0–1.2 namespaces
+- **Authentication Compatibility**: ACS ingress supports HTTP Basic and Digest; ConnectionRequest uses authenticated HTTP GET
 - **Multi-Carrier Support**: Built-in parameter templates for CTC, CU, and CMCC
-- **Multi-Vendor Support**: Compatible with Huawei, ZTE, FiberHome, CIOT, and other major vendors
+- **Multi-Vendor Support**: Normalizes common Huawei, ZTE, FiberHome, and YouHua identity strings across TR-098/TR-181 models
 - **Dual Data Model**: Supports both TR-098 (InternetGatewayDevice.) and TR-181 (Device.) models
 - **Automatic Registration**: Intelligently matches device parameters and下发注册成功标志位 to complete device registration
 - **Password Management**: Reset super admin passwords for optical modems
-- **Batch Operations**: Support batch reboot, configuration, and password reset tasks
+- **Batch Operations**: Supports reboot, factory reset, parameter read/write, password reset, template push, and firmware download, with per-device trigger and CWMP completion tracking
 - **Web Dashboard**: Bootstrap-based admin interface for device management
 
 ## Requirements
@@ -147,6 +148,17 @@ Using Nginx, please refer to the Nginx Configuration section.
 2. Navigate to Device Management
 3. View connected devices and their status
 4. Perform operations: reboot, reset password, configure
+
+## Tests
+
+Run the following commands where PHP CLI and curl are available:
+
+```bash
+php tests/acs_regression.php
+./tests/acs_http_smoke.sh
+```
+
+The regression suite covers Huawei, ZTE, FiberHome, and YouHua normalization; TR-098/TR-181 registration sessions; typed parameter writes; task completion; and firmware `TransferComplete`. The HTTP smoke suite covers routing, Basic/Digest authentication, and queued command dispatch.
 
 ## Core Concepts
 

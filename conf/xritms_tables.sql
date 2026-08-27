@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS `cpe_devices` (
   `last_inform_time` datetime DEFAULT NULL COMMENT '最后一次Inform上报时间',
   `ip_address` varchar(45) DEFAULT NULL COMMENT '设备WAN口IP',
   `registered` tinyint(1) DEFAULT '0' COMMENT '是否已注册成功',
+  `status` tinyint(1) DEFAULT '0' COMMENT '最近一次 Inform 在线状态',
   `connection_request_url` varchar(255) DEFAULT NULL COMMENT 'Connection Request URL',
   `connection_request_username` varchar(64) DEFAULT NULL COMMENT 'CR认证用户名',
   `connection_request_password` varchar(64) DEFAULT NULL COMMENT 'CR认证密码',
@@ -62,13 +63,16 @@ INSERT INTO `isp_parameter_templates` (`template_name`, `isp`, `data_model`, `ma
 ('电信TR181模板', 'CTC', 'TR181', '*', 1, '{"Device.X_CT-COM_ITMS.Status":"0","Device.X_CT-COM_ITMS.RegisterResult":"1"}', 'Device.DeviceInfo.X_CT-COM_TeleComAccount.Password', 'RMS', 'RMS', '电信TR181通用注册模板'),
 ('电信TR181华为模板', 'CTC', 'TR181', 'Huawei', 0, '{"Device.X_CT-COM_ITMS.Status":"0","Device.X_CT-COM_ITMS.RegisterResult":"1","Device.X_HW_UserInfo.Status":"0","Device.X_HW_UserInfo.Result":"1"}', 'Device.X_HW_DeviceInfo.SuperPassword', 'RMS', 'RMS', '华为电信TR181专属模板'),
 ('联通TR181模板', 'CU', 'TR181', '*', 1, '{"Device.X_CU-COM_UserInfo.Status":"1","Device.X_CU-COM_UserInfo.Result":"1"}', 'Device.DeviceInfo.X_CU-COM_SuperUser.Password', 'RMS', 'RMS', '联通TR181通用注册模板'),
-('移动TR181模板', 'CMCC', 'TR181', '*', 1, '{"Device.X_CMCC_Manager.ITMS_RegisterStatus":"1","Device.X_CMCC_UserInfo.Result":"1"}', 'Device.DeviceInfo.X_CMCC_SuperUser.Password', 'RMS', 'RMS', '移动TR181通用注册模板');
+('移动TR181模板', 'CMCC', 'TR181', '*', 1, '{"Device.X_CMCC_Manager.ITMS_RegisterStatus":"1","Device.X_CMCC_UserInfo.Result":"1"}', 'Device.DeviceInfo.X_CMCC_SuperUser.Password', 'RMS', 'RMS', '移动TR181通用注册模板'),
+('电信TR098中兴模板', 'CTC', 'TR098', 'ZTE', 0, '{"InternetGatewayDevice.X_CT-COM_ITMS.Status":"0","InternetGatewayDevice.X_CT-COM_ITMS.RegisterResult":"1","InternetGatewayDevice.X_CT-COM_PDTCTUSERINFO.Status":"0","InternetGatewayDevice.X_CT-COM_PDTCTUSERINFO.Result":"1"}', 'InternetGatewayDevice.X_ZTE_UserAccount.SuperAdminPassword', 'RMS', 'RMS', '中兴电信TR098模板'),
+('电信TR098烽火模板', 'CTC', 'TR098', 'FiberHome', 0, '{"InternetGatewayDevice.X_CT-COM_ITMS.Status":"0","InternetGatewayDevice.X_CT-COM_ITMS.RegisterResult":"1"}', NULL, 'RMS', 'RMS', '烽火设备按上报节点安全下发通用电信注册参数'),
+('电信TR098友华模板', 'CTC', 'TR098', 'YouHua', 0, '{"InternetGatewayDevice.X_CT-COM_ITMS.Status":"0","InternetGatewayDevice.X_CT-COM_ITMS.RegisterResult":"1"}', NULL, 'RMS', 'RMS', '友华设备按上报节点安全下发通用电信注册参数');
 
 -- 批量任务表（task_queue）
 CREATE TABLE IF NOT EXISTS `task_queue` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `task_name` varchar(64) NOT NULL COMMENT '任务名称',
-  `task_type` enum('reboot','set_password','set_params','firmware_upgrade') NOT NULL COMMENT '任务类型',
+  `task_type` varchar(32) NOT NULL COMMENT '任务类型：reboot/factory_reset/set_password/set_params/get_params/firmware_upgrade/push_template',
   `device_ids` text NOT NULL COMMENT '目标设备ID列表JSON',
   `task_params` text COMMENT '任务参数JSON（如新密码、配置参数）',
   `task_status` enum('pending','processing','done','failed') DEFAULT 'pending' COMMENT '任务状态',
@@ -81,6 +85,35 @@ CREATE TABLE IF NOT EXISTS `task_queue` (
   KEY `task_status` (`task_status`),
   KEY `task_type` (`task_type`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='批量任务队列表';
+
+-- CWMP 会话表：保存 Inform 后等待空请求的 ACS 命令队列
+CREATE TABLE IF NOT EXISTS `acs_sessions` (
+  `session_key` varchar(128) NOT NULL,
+  `serial_number` varchar(64) NOT NULL,
+  `cwmp_namespace` varchar(128) NOT NULL,
+  `commands_json` longtext NOT NULL,
+  `next_command_index` int(11) NOT NULL DEFAULT '0',
+  `active_command_index` int(11) NOT NULL DEFAULT '-1',
+  `expires_at` datetime NOT NULL,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`session_key`),
+  KEY `idx_acs_sessions_expiry` (`expires_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='CWMP ACS会话状态';
+
+-- 任务逐设备执行表：ConnectionRequest 只代表触发成功，CWMP 响应才代表任务成功
+CREATE TABLE IF NOT EXISTS `task_executions` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `task_id` int(11) NOT NULL,
+  `device_id` int(11) NOT NULL,
+  `execution_status` varchar(16) NOT NULL DEFAULT 'pending',
+  `result_message` varchar(255) DEFAULT NULL,
+  `created_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP,
+  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_task_device` (`task_id`,`device_id`),
+  KEY `idx_task_execution_status` (`task_id`,`execution_status`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='CWMP任务设备执行状态';
 
 -- 设备交互日志表（cpe_logs）
 CREATE TABLE IF NOT EXISTS `cpe_logs` (

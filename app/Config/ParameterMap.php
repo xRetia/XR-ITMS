@@ -131,3 +131,23 @@ $fullParameterMap = [
         ]
     ]
 ];
+
+
+/*
+ * Vendor strings reported by ONTs are inconsistent (for example, company
+ * suffixes and different capitalization). CwmpHandler normalizes these names.
+ * Explicit vendor entries ensure every supported family has a deterministic
+ * template even before an operator imports database templates. The generic
+ * template is deliberately copied: only parameters present in the CPE Inform
+ * are eventually written, preventing vendor-private parameter faults.
+ */
+foreach ($fullParameterMap as &$ispTemplates) {
+    foreach ($ispTemplates as &$dataModelTemplates) {
+        foreach (['Huawei', 'ZTE', 'FiberHome', 'YouHua'] as $vendor) {
+            if (!isset($dataModelTemplates[$vendor]) && isset($dataModelTemplates['*'])) {
+                $dataModelTemplates[$vendor] = $dataModelTemplates['*'];
+            }
+        }
+    }
+}
+unset($ispTemplates, $dataModelTemplates);

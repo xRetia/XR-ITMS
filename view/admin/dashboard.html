@@ -1505,6 +1505,11 @@
                                                         <input type="number" class="form-control" v-model="settings.offline_timeout" min="60" max="86400" step="60">
                                                         <small class="text-muted">设备超过此时间未上报则视为离线，默认600秒</small>
                                                     </div>
+                                                    <div class="settings-field" style="max-width: 300px;">
+                                                        <label class="form-label">周期 Inform 间隔（秒）</label>
+                                                        <input type="number" class="form-control" v-model="settings.periodic_inform_interval" min="60" max="86400" step="60">
+                                                        <small class="text-muted">首次自动注册时下发，默认300秒</small>
+                                                    </div>
                                                 </div>
                                             </div>
 
@@ -1660,6 +1665,10 @@
                                     <option value="reboot">设备重启</option>
                                     <option value="set_password">修改超级密码</option>
                                     <option value="set_params">自定义参数</option>
+                                    <option value="get_params">读取参数</option>
+                                    <option value="push_template">下发注册模板</option>
+                                    <option value="factory_reset">恢复出厂设置</option>
+                                    <option value="firmware_upgrade">固件升级</option>
                                 </select>
                             </div>
                             <div class="mb-3" v-if="selectedDevices.length > 0">
@@ -1675,6 +1684,27 @@
                             <div class="mb-3" v-if="taskEdit.task_type === 'set_params'">
                                 <label class="form-label">参数设置 (JSON格式)</label>
                                 <textarea class="form-control font-monospace" rows="6" v-model="taskEdit.task_params.params_json" placeholder='{"节点路径":"值"}'></textarea>
+                            </div>
+                            <div class="mb-3" v-if="taskEdit.task_type === 'get_params'">
+                                <label class="form-label">读取参数路径</label>
+                                <textarea class="form-control font-monospace" rows="4" v-model="taskEdit.task_params.parameter_names" placeholder="每行一个参数路径，例如：&#10;Device.DeviceInfo.SoftwareVersion"></textarea>
+                            </div>
+                            <div class="mb-3" v-if="taskEdit.task_type === 'push_template'">
+                                <div class="alert alert-info mb-0">按设备已上报的数据模型、运营商和厂商模板下发注册参数；未在设备 Inform 中出现的私有节点将被跳过。</div>
+                            </div>
+                            <div class="mb-3" v-if="taskEdit.task_type === 'factory_reset'">
+                                <div class="alert alert-warning mb-0">恢复出厂设置将在设备下一个 CWMP 会话执行，设备配置将被清除。</div>
+                            </div>
+                            <div v-if="taskEdit.task_type === 'firmware_upgrade'">
+                                <div class="mb-3">
+                                    <label class="form-label">固件下载 URL</label>
+                                    <input type="url" class="form-control" v-model="taskEdit.task_params.url" placeholder="https://example.com/firmware.bin">
+                                </div>
+                                <div class="row">
+                                    <div class="col-md-6 mb-3"><label class="form-label">下载用户名（可选）</label><input type="text" class="form-control" v-model="taskEdit.task_params.username"></div>
+                                    <div class="col-md-6 mb-3"><label class="form-label">下载密码（可选）</label><input type="password" class="form-control" v-model="taskEdit.task_params.password"></div>
+                                </div>
+                                <div class="alert alert-warning">请仅使用与目标设备型号和运营商版本匹配的固件；设备将在下一个 CWMP 会话接收下载任务。</div>
                             </div>
                         </form>
                     </div>
@@ -2079,7 +2109,7 @@
                     taskEdit.value = {
                         task_name: '',
                         task_type: 'reboot',
-                        task_params: { new_password: '', params_json: '' }
+                            task_params: { new_password: '', params_json: '', parameter_names: '', url: '', username: '', password: '' }
                     };
                     nextTick(() => {
                         if (!taskModal) taskModal = new bootstrap.Modal(document.getElementById('taskModal'));
@@ -2088,7 +2118,7 @@
                 };
 
                 const onTaskTypeChange = () => {
-                    taskEdit.value.task_params = { new_password: '', params_json: '' };
+                    taskEdit.value.task_params = { new_password: '', params_json: '', parameter_names: '', url: '', username: '', password: '' };
                 };
 
                 const createTask = () => {
@@ -2108,6 +2138,12 @@
                             alert('参数JSON格式错误');
                             return;
                         }
+                    } else if (taskEdit.value.task_type === 'get_params') {
+                        taskParams.parameter_names = (taskEdit.value.task_params.parameter_names || '').split(/[\\r\\n,]+/).map(x => x.trim()).filter(Boolean);
+                    } else if (taskEdit.value.task_type === 'firmware_upgrade') {
+                        taskParams.url = taskEdit.value.task_params.url || '';
+                        taskParams.username = taskEdit.value.task_params.username || '';
+                        taskParams.password = taskEdit.value.task_params.password || '';
                     }
 
                     const formData = new FormData();
@@ -2141,6 +2177,7 @@
                     formData.append('acs_password', settings.value.acs_password || 'xritms');
                     formData.append('connection_request_username', settings.value.connection_request_username || 'RMS');
                     formData.append('connection_request_password', settings.value.connection_request_password || 'RMS');
+                    formData.append('periodic_inform_interval', settings.value.periodic_inform_interval || 300);
                     formData.append('default_password_ctc', settings.value.default_password_ctc || 'nE7jA%5m');
                     formData.append('default_password_cu', settings.value.default_password_cu || 'CUAdmin');
                     formData.append('default_password_cmcc', settings.value.default_password_cmcc || 'aDm8H%MdA');
@@ -2191,8 +2228,8 @@
                     const classes = { 'CTC': 'bg-primary', 'CU': 'bg-info', 'CMCC': 'bg-success' };
                     return classes[isp] || 'bg-secondary';
                 };
-                const getTaskTypeClass = (type) => { const classes = { reboot: 'bg-warning', set_password: 'bg-info', set_params: 'bg-primary', firmware_upgrade: 'bg-secondary' }; return classes[type] || 'bg-secondary'; };
-                const getTaskTypeText = (type) => { const texts = { reboot: '重启', set_password: '修改密码', set_params: '设置参数', firmware_upgrade: '固件升级' }; return texts[type] || type; };
+                const getTaskTypeClass = (type) => { const classes = { reboot: 'bg-warning', factory_reset: 'bg-danger', set_password: 'bg-info', set_params: 'bg-primary', get_params: 'bg-success', push_template: 'bg-primary', firmware_upgrade: 'bg-secondary' }; return classes[type] || 'bg-secondary'; };
+                const getTaskTypeText = (type) => { const texts = { reboot: '重启', factory_reset: '恢复出厂', set_password: '修改密码', set_params: '设置参数', get_params: '读取参数', push_template: '下发模板', firmware_upgrade: '固件升级' }; return texts[type] || type; };
                 const getTaskStatusClass = (status) => { const classes = { pending: 'bg-secondary', processing: 'bg-primary', done: 'bg-success', failed: 'bg-danger' }; return classes[status] || 'bg-secondary'; };
                 const getTaskStatusText = (status) => { const texts = { pending: '待执行', processing: '执行中', done: '已完成', failed: '失败' }; return texts[status] || status; };
                 const getLogTypeClass = (type) => { const classes = { inform: 'bg-primary', request: 'bg-info', response: 'bg-success', error: 'bg-danger' }; return classes[type] || 'bg-secondary'; };

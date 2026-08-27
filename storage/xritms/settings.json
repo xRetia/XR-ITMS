@@ -5,6 +5,7 @@
     "acs_password": "xritms",
     "connection_request_username": "RMS",
     "connection_request_password": "RMS",
+    "periodic_inform_interval": 300,
     "default_password_ctc": "nE7jA%5m",
     "default_password_cu": "CUAdmin",
     "default_password_cmcc": "aDm8H%MdA",
