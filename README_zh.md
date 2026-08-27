@@ -39,10 +39,11 @@ XR-ITMS (XREITA's TR-069 ITMS Server) 是一个基于 TR-069 协议的轻量级 
 - **多运营商支持**：内置电信、联通、移动参数模板
 - **多厂商支持**：规范化识别华为、中兴、烽火、友华等常见上报名称，并兼容其 TR-098/TR-181 数据模型
 - **双数据模型**：支持 TR-098 (InternetGatewayDevice.) 和 TR-181 (Device.) 两种模型
-- **自动注册**：智能匹配设备参数，下发注册成功标志位完成设备注册
-- **密码管理**：重置光猫超级管理员密码
+- **运营商注册完成**：按 CTC、CU、CMCC 模板下发设备实际 Inform 中出现的注册完成节点，并仅在 CPE 成功响应后标记本地已注册
+- **超级密码下发**：按运营商默认密码及厂商候选节点下发；只有设备明确上报的私有密码节点才会写入
+- **RPC 参数树**：缓存 Inform/参数 RPC 返回值；支持树枚举、参数读取、可写节点编辑下发及通知属性读取/设置
 - **批量操作**：支持重启、恢复出厂、参数读取、参数下发、密码重置、模板下发与固件下载任务；逐设备记录触发与 CWMP 完成状态
-- **Web 管理后台**：基于 Bootstrap 的设备管理界面
+- **Web 管理后台**：基于 Bootstrap 的设备管理界面，含可筛选、可编辑的 RPC 参数树
 
 ## 要求
 
@@ -156,9 +157,11 @@ php maidchan run -p 7547
 ```bash
 php tests/acs_regression.php
 ./tests/acs_http_smoke.sh
+# 在 Nginx/PHP-FPM 部署的临时端点上验证同一 TCP 连接
+php tests/acs_keepalive_client.php <host> <port>
 ```
 
-回归套件覆盖华为、中兴、烽火、友华的厂商归一化、TR-098/TR-181 注册会话、参数类型、任务状态和固件 `TransferComplete`。HTTP 冒烟测试覆盖路由、Basic/Digest 认证及排队命令下发。
+回归套件覆盖华为、中兴、烽火、友华的厂商归一化、CTC/CU/CMCC 注册完成状态、超级密码候选节点、TR-098/TR-181 会话、RPC 树枚举/读取/下发/属性、任务状态和固件 `TransferComplete`。HTTP 冒烟测试覆盖路由、Basic/Digest 认证及排队命令下发；keep-alive 客户端验证单个 TCP 连接内的 Inform、空 POST、RPC 响应及 HTTP 204 收尾。
 
 ## 核心概念
 

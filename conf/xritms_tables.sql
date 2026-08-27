@@ -68,11 +68,28 @@ INSERT INTO `isp_parameter_templates` (`template_name`, `isp`, `data_model`, `ma
 ('电信TR098烽火模板', 'CTC', 'TR098', 'FiberHome', 0, '{"InternetGatewayDevice.X_CT-COM_ITMS.Status":"0","InternetGatewayDevice.X_CT-COM_ITMS.RegisterResult":"1"}', NULL, 'RMS', 'RMS', '烽火设备按上报节点安全下发通用电信注册参数'),
 ('电信TR098友华模板', 'CTC', 'TR098', 'YouHua', 0, '{"InternetGatewayDevice.X_CT-COM_ITMS.Status":"0","InternetGatewayDevice.X_CT-COM_ITMS.RegisterResult":"1"}', NULL, 'RMS', 'RMS', '友华设备按上报节点安全下发通用电信注册参数');
 
+-- RPC 参数树缓存表：保存 Inform 和参数 RPC 返回的叶节点、类型、可写标志与通知属性
+CREATE TABLE IF NOT EXISTS `cpe_parameters` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `device_id` int(11) NOT NULL,
+  `parameter_name` varchar(512) NOT NULL,
+  `parameter_value` longtext DEFAULT NULL,
+  `parameter_type` varchar(64) DEFAULT NULL,
+  `writable` tinyint(1) NOT NULL DEFAULT '0',
+  `is_object` tinyint(1) NOT NULL DEFAULT '0',
+  `notification` tinyint(4) DEFAULT NULL,
+  `access_list` text DEFAULT NULL,
+  `updated_at` timestamp NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_cpe_parameter` (`device_id`,`parameter_name`),
+  KEY `idx_cpe_parameters_device_name` (`device_id`,`parameter_name`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='CPE RPC参数树缓存';
+
 -- 批量任务表（task_queue）
 CREATE TABLE IF NOT EXISTS `task_queue` (
   `id` int(11) NOT NULL AUTO_INCREMENT,
   `task_name` varchar(64) NOT NULL COMMENT '任务名称',
-  `task_type` varchar(32) NOT NULL COMMENT '任务类型：reboot/factory_reset/set_password/set_params/get_params/firmware_upgrade/push_template',
+  `task_type` varchar(32) NOT NULL COMMENT '任务类型：reboot/factory_reset/set_password/set_params/get_params/get_parameter_names/get_parameter_attributes/set_parameter_attributes/firmware_upgrade/push_template',
   `device_ids` text NOT NULL COMMENT '目标设备ID列表JSON',
   `task_params` text COMMENT '任务参数JSON（如新密码、配置参数）',
   `task_status` enum('pending','processing','done','failed') DEFAULT 'pending' COMMENT '任务状态',

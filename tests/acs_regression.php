@@ -116,7 +116,7 @@ $dbPath = $root . '/storage/xritms/xr_itms.db';
 $database = new Database();
 $db = $database->getDb();
 assertTrue($db instanceof PDO, 'SQLite database initialization failed');
-foreach (['cpe_devices', 'acs_sessions', 'task_executions', 'task_queue'] as $table) {
+foreach (['cpe_devices', 'cpe_parameters', 'acs_sessions', 'task_executions', 'task_queue'] as $table) {
     assertTrue((int)scalar($db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", [$table]) === 1, "Required table {$table} was not created");
 }
 
@@ -136,6 +136,24 @@ runVendorRegistration($handler, $db, 'Huawei Technologies Co., Ltd.', 'HW-REG-00
 runVendorRegistration($handler, $db, 'ZTE Corporation', 'ZTE-REG-001', 'InternetGatewayDevice.', 'InternetGatewayDevice.X_CT-COM_ITMS.Status', 31002);
 runVendorRegistration($handler, $db, 'FiberHome Telecommunication Technologies', 'FH-REG-001', 'InternetGatewayDevice.', 'InternetGatewayDevice.X_CT-COM_ITMS.Status', 31003);
 runVendorRegistration($handler, $db, '友华通信', 'YH-REG-001', 'InternetGatewayDevice.', 'InternetGatewayDevice.X_CT-COM_ITMS.Status', 31004);
+
+$operatorCases = [
+    ['CTC', 'Device.', 'Huawei', 'Device.X_HW_DeviceInfo.SuperPassword'],
+    ['CU', 'InternetGatewayDevice.', 'ZTE', 'InternetGatewayDevice.X_ZTE_UserAccount.SuperAdminPassword'],
+    ['CMCC', 'Device.', 'Huawei', 'Device.X_HW_CMCC_Admin.SuperPassword']
+];
+foreach ($operatorCases as [$isp, $rootNode, $manufacturer, $passwordNode]) {
+    $baseParams = [$rootNode . 'ManagementServer.URL' => 'https://old.example.test/ACS', $passwordNode => 'old-password'];
+    $template = $handler->matchParameterTemplate($isp, $manufacturer, $baseParams);
+    foreach ($template['registration_complete_nodes'] as $node => $_value) {
+        $baseParams[$node] = '0';
+    }
+    $params = $handler->generateSetParams(['isp_type' => $isp, 'manufacturer' => $manufacturer], $baseParams, true, ['HTTP_HOST' => 'acs.example.test', 'REQUEST_URI' => '/ACS']);
+    foreach ($template['registration_complete_nodes'] as $node => $expected) {
+        assertTrue(array_key_exists($node, $params) && (string)$params[$node] === (string)$expected, $isp . ': all reported registration-complete nodes must be dispatched');
+    }
+    assertTrue(($params[$passwordNode] ?? '') === 'test-' . strtolower($isp) . '-password', $isp . ': reported super-password candidate must receive the carrier password');
+}
 
 $huaweiId = (int)scalar($db, 'SELECT id FROM cpe_devices WHERE serial_number = ?', ['HW-REG-001']);
 $redirectServer = ['REMOTE_ADDR' => '198.51.100.20', 'REMOTE_PORT' => '31120', 'HTTP_USER_AGENT' => 'XR-ITMS-redirect-test', 'HTTP_HOST' => 'acs.example.test', 'REQUEST_URI' => '/ACS', 'SCRIPT_NAME' => '/ACS'];
@@ -159,6 +177,53 @@ assertTrue(strpos($getCommand['body'], 'Device.DeviceInfo.SoftwareVersion') !== 
 assertTrue($handler->processRequest(responseXml('GetParameterValuesResponse'), '', $getServer)['status'] === 204, 'GetParameterValues response must end session');
 assertTrue(scalar($db, 'SELECT task_status FROM task_queue WHERE id = ?', [$getTaskId]) === 'done', 'Parameter read task must complete after CPE response');
 assertTrue((int)scalar($db, 'SELECT success_count FROM task_queue WHERE id = ?', [$getTaskId]) === 1, 'Successful task execution must be counted');
+
+$treeServer = ['REMOTE_ADDR' => '198.51.100.13', 'REMOTE_PORT' => '31103', 'HTTP_USER_AGENT' => 'XR-ITMS-rpc-tree-test', 'HTTP_HOST' => 'acs.example.test', 'REQUEST_URI' => '/ACS', 'SCRIPT_NAME' => '/ACS'];
+$db->prepare("INSERT INTO task_queue (task_name, task_type, device_ids, task_params, task_status) VALUES (?, ?, ?, ?, 'processing')")
+    ->execute(['枚举 RPC 树', 'get_parameter_names', json_encode([$huaweiId]), json_encode(['parameter_path' => 'Device.', 'next_level' => false])]);
+$treeTaskId = (int)$db->lastInsertId();
+$db->prepare("INSERT INTO task_executions (task_id, device_id, execution_status) VALUES (?, ?, 'triggered')")->execute([$treeTaskId, $huaweiId]);
+assertTrue($handler->processRequest($getInform, '', $treeServer)['status'] === 200, 'RPC tree Inform must succeed');
+$treeCommand = $handler->processRequest('', '', $treeServer);
+assertTrue(strpos($treeCommand['body'], '<cwmp:GetParameterNames>') !== false && strpos($treeCommand['body'], '<ParameterPath>Device.</ParameterPath>') !== false, 'RPC tree task must generate GetParameterNames');
+$treeResponse = responseXml('GetParameterNamesResponse', '<ParameterList><ParameterInfoStruct><Name>Device.WiFi.SSID.1.SSID</Name><Writable>1</Writable></ParameterInfoStruct><ParameterInfoStruct><Name>Device.WiFi.SSID.1.Enable</Name><Writable>true</Writable></ParameterInfoStruct></ParameterList>');
+assertTrue($handler->processRequest($treeResponse, '', $treeServer)['status'] === 204, 'GetParameterNamesResponse must close the session');
+assertTrue($devices->isWritableParameter('HW-REG-001', 'Device.WiFi.SSID.1.SSID'), 'Discovered writable RPC leaf must be cached as writable');
+$treeRows = $devices->getRpcTree($huaweiId);
+assertTrue((bool)array_filter($treeRows, fn($row) => $row['parameter_name'] === 'Device.WiFi.SSID.1.SSID'), 'Discovered RPC leaf must be visible in the cached tree');
+
+$db->prepare("INSERT INTO task_queue (task_name, task_type, device_ids, task_params, task_status) VALUES (?, ?, ?, ?, 'processing')")
+    ->execute(['下发 RPC 节点', 'set_params', json_encode([$huaweiId]), json_encode(['params' => ['Device.WiFi.SSID.1.SSID' => 'XR-ITMS-Test']])]);
+$treeSetTaskId = (int)$db->lastInsertId();
+$db->prepare("INSERT INTO task_executions (task_id, device_id, execution_status) VALUES (?, ?, 'triggered')")->execute([$treeSetTaskId, $huaweiId]);
+$treeSetServer = ['REMOTE_ADDR' => '198.51.100.14', 'REMOTE_PORT' => '31104', 'HTTP_USER_AGENT' => 'XR-ITMS-rpc-set-test', 'HTTP_HOST' => 'acs.example.test', 'REQUEST_URI' => '/ACS', 'SCRIPT_NAME' => '/ACS'];
+assertTrue($handler->processRequest($getInform, '', $treeSetServer)['status'] === 200, 'RPC set Inform must succeed');
+$treeSetCommand = $handler->processRequest('', '', $treeSetServer);
+assertTrue(strpos($treeSetCommand['body'], 'Device.WiFi.SSID.1.SSID') !== false && strpos($treeSetCommand['body'], 'XR-ITMS-Test') !== false, 'Writable cached RPC leaf must be included in SetParameterValues');
+assertTrue($handler->processRequest(responseXml('SetParameterValuesResponse', '<Status>0</Status>'), '', $treeSetServer)['status'] === 204, 'RPC SetParameterValuesResponse must close the session');
+
+$db->prepare("INSERT INTO task_queue (task_name, task_type, device_ids, task_params, task_status) VALUES (?, ?, ?, ?, 'processing')")
+    ->execute(['读取 RPC 属性', 'get_parameter_attributes', json_encode([$huaweiId]), json_encode(['parameter_names' => ['Device.WiFi.SSID.1.SSID']])]);
+$attributeTaskId = (int)$db->lastInsertId();
+$db->prepare("INSERT INTO task_executions (task_id, device_id, execution_status) VALUES (?, ?, 'triggered')")->execute([$attributeTaskId, $huaweiId]);
+$attributeServer = ['REMOTE_ADDR' => '198.51.100.15', 'REMOTE_PORT' => '31105', 'HTTP_USER_AGENT' => 'XR-ITMS-rpc-attribute-test', 'HTTP_HOST' => 'acs.example.test', 'REQUEST_URI' => '/ACS', 'SCRIPT_NAME' => '/ACS'];
+assertTrue($handler->processRequest($getInform, '', $attributeServer)['status'] === 200, 'RPC attribute Inform must succeed');
+$attributeCommand = $handler->processRequest('', '', $attributeServer);
+assertTrue(strpos($attributeCommand['body'], '<cwmp:GetParameterAttributes>') !== false, 'Attribute task must generate GetParameterAttributes');
+$attributeResponse = responseXml('GetParameterAttributesResponse', '<ParameterList><ParameterAttributeStruct><Name>Device.WiFi.SSID.1.SSID</Name><Notification>2</Notification><AccessList><string>Subscriber</string></AccessList></ParameterAttributeStruct></ParameterList>');
+assertTrue($handler->processRequest($attributeResponse, '', $attributeServer)['status'] === 204, 'GetParameterAttributesResponse must close the session');
+assertTrue((int)scalar($db, 'SELECT notification FROM cpe_parameters WHERE device_id = ? AND parameter_name = ?', [$huaweiId, 'Device.WiFi.SSID.1.SSID']) === 2, 'RPC notification attribute must be cached');
+
+$db->prepare("INSERT INTO task_queue (task_name, task_type, device_ids, task_params, task_status) VALUES (?, ?, ?, ?, 'processing')")
+    ->execute(['设置 RPC 通知', 'set_parameter_attributes', json_encode([$huaweiId]), json_encode(['attributes' => [['name' => 'Device.WiFi.SSID.1.SSID', 'notification_change' => true, 'notification' => 0]]])]);
+$setAttributeTaskId = (int)$db->lastInsertId();
+$db->prepare("INSERT INTO task_executions (task_id, device_id, execution_status) VALUES (?, ?, 'triggered')")->execute([$setAttributeTaskId, $huaweiId]);
+$setAttributeServer = ['REMOTE_ADDR' => '198.51.100.16', 'REMOTE_PORT' => '31106', 'HTTP_USER_AGENT' => 'XR-ITMS-rpc-attribute-set-test', 'HTTP_HOST' => 'acs.example.test', 'REQUEST_URI' => '/ACS', 'SCRIPT_NAME' => '/ACS'];
+assertTrue($handler->processRequest($getInform, '', $setAttributeServer)['status'] === 200, 'Set RPC attribute Inform must succeed');
+$setAttributeCommand = $handler->processRequest('', '', $setAttributeServer);
+assertTrue(strpos($setAttributeCommand['body'], '<cwmp:SetParameterAttributes>') !== false && strpos($setAttributeCommand['body'], '<Notification>0</Notification>') !== false, 'Set RPC attribute task must generate SetParameterAttributes');
+assertTrue($handler->processRequest(responseXml('SetParameterAttributesResponse'), '', $setAttributeServer)['status'] === 204, 'SetParameterAttributesResponse must close the session');
+assertTrue((int)scalar($db, 'SELECT notification FROM cpe_parameters WHERE device_id = ? AND parameter_name = ?', [$huaweiId, 'Device.WiFi.SSID.1.SSID']) === 0, 'Successful SetParameterAttributes must refresh the cached notification');
 
 $db->prepare("INSERT INTO task_queue (task_name, task_type, device_ids, task_params, task_status) VALUES (?, ?, ?, ?, 'processing')")
     ->execute(['固件升级', 'firmware_upgrade', json_encode([$huaweiId]), json_encode(['url' => 'https://firmware.example.test/ont.bin'])]);

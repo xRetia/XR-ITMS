@@ -57,7 +57,7 @@ class TaskManager {
         $taskType = trim($data['task_type'] ?? '');
         $deviceIds = json_decode(trim($data['device_ids'] ?? '[]'), true);
         $taskParams = json_decode(trim($data['task_params'] ?? '{}'), true);
-        $validTypes = ['reboot', 'factory_reset', 'set_password', 'set_params', 'get_params', 'firmware_upgrade', 'push_template'];
+        $validTypes = ['reboot', 'factory_reset', 'set_password', 'set_params', 'get_params', 'get_parameter_names', 'get_parameter_attributes', 'set_parameter_attributes', 'firmware_upgrade', 'push_template'];
 
         if ($taskName === '' || !in_array($taskType, $validTypes, true)) {
             return ['code' => 400, 'msg' => '任务名称或任务类型无效'];
@@ -77,8 +77,14 @@ class TaskManager {
         if ($taskType === 'set_params' && (!is_array($taskParams['params'] ?? null) || empty($taskParams['params']))) {
             return ['code' => 400, 'msg' => '自定义参数不能为空'];
         }
-        if ($taskType === 'get_params' && empty($taskParams['parameter_names'])) {
+        if (in_array($taskType, ['get_params', 'get_parameter_attributes'], true) && empty($taskParams['parameter_names'])) {
             return ['code' => 400, 'msg' => '请指定需要读取的参数'];
+        }
+        if ($taskType === 'get_parameter_names' && isset($taskParams['parameter_path']) && !is_string($taskParams['parameter_path'])) {
+            return ['code' => 400, 'msg' => '参数树路径无效'];
+        }
+        if ($taskType === 'set_parameter_attributes' && (!is_array($taskParams['attributes'] ?? null) || empty($taskParams['attributes']))) {
+            return ['code' => 400, 'msg' => '请至少配置一个参数属性'];
         }
         if ($taskType === 'firmware_upgrade' && !filter_var($taskParams['url'] ?? '', FILTER_VALIDATE_URL)) {
             return ['code' => 400, 'msg' => '固件下载地址必须是有效 URL'];

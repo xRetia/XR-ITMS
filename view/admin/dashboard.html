@@ -1718,39 +1718,67 @@
             </div>
         </div>
 
-        <!-- Device Params Modal -->
+        <!-- RPC Parameter Tree Modal -->
         <div class="modal fade" id="deviceParamsModal" tabindex="-1">
-            <div class="modal-dialog modal-xl">
+            <div class="modal-dialog modal-fullscreen-xl-down modal-xl">
                 <div class="modal-content">
                     <div class="modal-header">
-                        <h5 class="modal-title">设备参数 - {{ currentDevice.serial_number }}</h5>
+                        <div>
+                            <h5 class="modal-title mb-1">RPC 参数树 - {{ currentDevice.serial_number }}</h5>
+                            <small class="text-muted">树数据来自最新 Inform 与 RPC 读取结果；仅对设备已上报节点创建下发任务。</small>
+                        </div>
                         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                     </div>
                     <div class="modal-body">
-                        <div class="table-responsive">
-                            <table class="table">
-                                <thead>
+                        <div class="d-flex flex-wrap gap-2 mb-3">
+                            <button class="btn btn-outline-primary btn-sm" @click="loadRpcTree"><i class="bi bi-arrow-clockwise"></i> 刷新缓存</button>
+                            <button class="btn btn-primary btn-sm" @click="requestRpcTree(false)"><i class="bi bi-diagram-3"></i> 枚举完整树</button>
+                            <button class="btn btn-outline-primary btn-sm" @click="requestRpcTree(true)"><i class="bi bi-node-plus"></i> 枚举下一层</button>
+                            <button class="btn btn-outline-secondary btn-sm" @click="requestRpcAttributes"><i class="bi bi-info-circle"></i> 读取选中节点属性</button>
+                            <input class="form-control form-control-sm ms-auto" style="max-width: 300px;" v-model="rpcTreeFilter" placeholder="按路径过滤，例如 ManagementServer">
+                        </div>
+                        <div class="alert alert-warning py-2 small">节点枚举、读取与下发均以任务形式等待 CPE 的下一个 CWMP 会话。修改值或通知属性前，请先使用“读取选中节点属性”确认设备支持情况。</div>
+                        <div class="table-responsive" style="max-height: 62vh; overflow-y: auto;">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead class="table-light sticky-top">
                                     <tr>
-                                        <th style="width: 40%;">参数路径</th>
-                                        <th>参数值</th>
+                                        <th style="width: 34px;"><input class="form-check-input" type="checkbox" @change="toggleRpcSelection"></th>
+                                        <th style="min-width: 330px;">参数路径</th>
+                                        <th style="min-width: 220px;">缓存值 / 下发值</th>
+                                        <th>类型</th>
+                                        <th>属性</th>
+                                        <th style="min-width: 180px;">操作</th>
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    <tr v-for="(value, key) in deviceParams" :key="key">
-                                        <td class="param-key">{{ key }}</td>
-                                        <td class="param-value">{{ value }}</td>
-                                    </tr>
-                                    <tr v-if="Object.keys(deviceParams).length === 0">
-                                        <td colspan="2">
-                                            <div class="empty-state">
-                                                <i class="bi bi-inbox"></i>
-                                                <p>暂无参数数据</p>
+                                    <tr v-for="node in filteredRpcTree" :key="node.parameter_name" :class="{'table-light': node.is_object}">
+                                        <td><input v-if="!node.is_object" class="form-check-input" type="checkbox" :value="node.parameter_name" v-model="selectedRpcNodes"></td>
+                                        <td class="font-monospace small" :style="{paddingLeft: (12 + node.level * 20) + 'px'}"><i :class="node.is_object ? 'bi bi-folder2-open text-warning me-1' : 'bi bi-file-earmark-code text-primary me-1'"></i>{{ node.parameter_name }}</td>
+                                        <td>
+                                            <input v-if="!node.is_object" class="form-control form-control-sm font-monospace" v-model="node.parameter_value" :disabled="!node.writable" :title="node.writable ? '修改后可创建下发任务' : '尚未确认可写，仍可读取属性后确认'">
+                                            <span v-else class="text-muted">对象节点</span>
+                                        </td>
+                                        <td><span class="badge bg-secondary">{{ node.parameter_type || 'string' }}</span></td>
+                                        <td class="small"><span v-if="node.is_object">对象</span><span v-else>{{ node.writable ? '可写' : '只读/未探测' }}<span v-if="node.notification !== null"> · 通知 {{ node.notification }}</span></span></td>
+                                        <td>
+                                            <div v-if="!node.is_object" class="btn-group btn-group-sm">
+                                                <button class="btn btn-outline-secondary" @click="requestRpcValues([node.parameter_name])">读取</button>
+                                                <button class="btn btn-outline-primary" :disabled="!node.writable" @click="pushRpcValues([node])">下发</button>
+                                                <button class="btn btn-outline-info" @click="setRpcNotification(node, 0)">通知 0</button>
                                             </div>
                                         </td>
+                                    </tr>
+                                    <tr v-if="filteredRpcTree.length === 0">
+                                        <td colspan="6"><div class="empty-state"><i class="bi bi-diagram-3"></i><p>暂无 RPC 树缓存。请先枚举或读取设备参数。</p></div></td>
                                     </tr>
                                 </tbody>
                             </table>
                         </div>
+                    </div>
+                    <div class="modal-footer">
+                        <span class="text-muted small me-auto">已选择 {{ selectedRpcNodes.length }} 个叶节点</span>
+                        <button type="button" class="btn btn-outline-secondary" @click="requestRpcValues(selectedRpcNodes)" :disabled="selectedRpcNodes.length === 0">读取选中值</button>
+                        <button type="button" class="btn btn-primary" @click="pushSelectedRpcValues" :disabled="selectedRpcNodes.length === 0">下发选中值</button>
                     </div>
                 </div>
             </div>
@@ -1860,7 +1888,7 @@
     <script src="/static/js/bootstrap.bundle.min.js"></script>
     <script src="/static/js/vue.global.prod.js"></script>
     <script>
-        const { createApp, ref, watch, nextTick } = Vue;
+        const { createApp, ref, computed, watch, nextTick } = Vue;
 
         createApp({
             setup() {
@@ -1876,7 +1904,14 @@
                 const selectAll = ref(false);
                 const deviceFilter = ref({ isp_type: '', manufacturer: '', status: '', serial_number: '' });
                 const deviceParams = ref({});
+                const rpcTree = ref([]);
+                const rpcTreeFilter = ref('');
+                const selectedRpcNodes = ref([]);
                 const currentDevice = ref({});
+                const filteredRpcTree = computed(() => {
+                    const keyword = rpcTreeFilter.value.trim().toLowerCase();
+                    return keyword ? rpcTree.value.filter(node => node.parameter_name.toLowerCase().includes(keyword)) : rpcTree.value;
+                });
                 const currentLog = ref({});
                 const templateEdit = ref({});
                 const taskEdit = ref({});
@@ -1974,18 +2009,101 @@
                     }
                 };
 
-                const viewDeviceParams = (device) => {
-                    currentDevice.value = device;
-                    fetch('/admin/api?action=device_params&serial_number=' + encodeURIComponent(device.serial_number))
+                const loadRpcTree = () => {
+                    if (!currentDevice.value || !currentDevice.value.id) return Promise.resolve();
+                    return fetch('/admin/api?action=rpc_tree&device_id=' + encodeURIComponent(currentDevice.value.id))
                         .then(r => r.json())
                         .then(result => {
-                            if (result.code === 0) deviceParams.value = result.data;
-                            else deviceParams.value = {};
-                            nextTick(() => {
-                                if (!deviceParamsModal) deviceParamsModal = new bootstrap.Modal(document.getElementById('deviceParamsModal'));
-                                deviceParamsModal.show();
-                            });
+                            rpcTree.value = result.code === 0 && Array.isArray(result.data) ? result.data : [];
+                            selectedRpcNodes.value = selectedRpcNodes.value.filter(name => rpcTree.value.some(node => node.parameter_name === name && !node.is_object));
+                            return result;
                         });
+                };
+
+                const createRpcTask = (taskType, taskParams, label) => {
+                    if (!currentDevice.value || !currentDevice.value.id) {
+                        alert('设备信息不存在');
+                        return Promise.resolve();
+                    }
+                    const formData = new FormData();
+                    formData.append('task_name', label);
+                    formData.append('task_type', taskType);
+                    formData.append('device_ids', JSON.stringify([currentDevice.value.id]));
+                    formData.append('task_params', JSON.stringify(taskParams));
+                    return fetch('/admin/api?action=task_create', { method: 'POST', body: formData })
+                        .then(r => r.json())
+                        .then(result => {
+                            alert(result.msg);
+                            if (result.code === 0) loadTasks();
+                            return result;
+                        });
+                };
+
+                const requestRpcTree = (nextLevel) => {
+                    const root = currentDevice.value.data_model === 'TR181' ? 'Device.' : 'InternetGatewayDevice.';
+                    return createRpcTask('get_parameter_names', { parameter_path: root, next_level: nextLevel }, nextLevel ? '枚举参数树下一层' : '枚举完整参数树');
+                };
+
+                const requestRpcValues = (names) => {
+                    const parameterNames = [...new Set((names || []).filter(Boolean))];
+                    if (parameterNames.length === 0) {
+                        alert('请先选择参数节点');
+                        return Promise.resolve();
+                    }
+                    return createRpcTask('get_params', { parameter_names: parameterNames }, '读取 RPC 参数值');
+                };
+
+                const requestRpcAttributes = () => {
+                    if (selectedRpcNodes.value.length === 0) {
+                        alert('请先选择需要读取属性的参数节点');
+                        return;
+                    }
+                    return createRpcTask('get_parameter_attributes', { parameter_names: selectedRpcNodes.value }, '读取 RPC 参数属性');
+                };
+
+                const pushRpcValues = (nodes) => {
+                    const writableNodes = (nodes || []).filter(node => node && !node.is_object && node.writable && node.parameter_name);
+                    if (writableNodes.length === 0) {
+                        alert('没有已确认可写的参数。请先枚举参数树并读取节点属性。');
+                        return Promise.resolve();
+                    }
+                    const params = {};
+                    writableNodes.forEach(node => { params[node.parameter_name] = node.parameter_value; });
+                    return createRpcTask('set_params', { params }, '下发 RPC 参数值');
+                };
+
+                const pushSelectedRpcValues = () => {
+                    const nodes = rpcTree.value.filter(node => selectedRpcNodes.value.includes(node.parameter_name));
+                    return pushRpcValues(nodes);
+                };
+
+                const setRpcNotification = (node, defaultValue) => {
+                    const value = window.prompt('通知级别（0–6；0 为关闭通知）', String(node.notification ?? defaultValue));
+                    if (value === null) return;
+                    const notification = Number(value);
+                    if (!Number.isInteger(notification) || notification < 0 || notification > 6) {
+                        alert('通知级别必须是 0 到 6 的整数');
+                        return;
+                    }
+                    return createRpcTask('set_parameter_attributes', {
+                        attributes: [{ name: node.parameter_name, notification_change: true, notification, access_list_change: false }]
+                    }, '设置 RPC 参数通知');
+                };
+
+                const toggleRpcSelection = (event) => {
+                    selectedRpcNodes.value = event.target.checked ? rpcTree.value.filter(node => !node.is_object).map(node => node.parameter_name) : [];
+                };
+
+                const viewDeviceParams = (device) => {
+                    currentDevice.value = device;
+                    selectedRpcNodes.value = [];
+                    rpcTreeFilter.value = '';
+                    loadRpcTree().then(() => {
+                        nextTick(() => {
+                            if (!deviceParamsModal) deviceParamsModal = new bootstrap.Modal(document.getElementById('deviceParamsModal'));
+                            deviceParamsModal.show();
+                        });
+                    });
                 };
 
                 const viewDeviceDetail = (device) => {
@@ -2228,8 +2346,8 @@
                     const classes = { 'CTC': 'bg-primary', 'CU': 'bg-info', 'CMCC': 'bg-success' };
                     return classes[isp] || 'bg-secondary';
                 };
-                const getTaskTypeClass = (type) => { const classes = { reboot: 'bg-warning', factory_reset: 'bg-danger', set_password: 'bg-info', set_params: 'bg-primary', get_params: 'bg-success', push_template: 'bg-primary', firmware_upgrade: 'bg-secondary' }; return classes[type] || 'bg-secondary'; };
-                const getTaskTypeText = (type) => { const texts = { reboot: '重启', factory_reset: '恢复出厂', set_password: '修改密码', set_params: '设置参数', get_params: '读取参数', push_template: '下发模板', firmware_upgrade: '固件升级' }; return texts[type] || type; };
+                const getTaskTypeClass = (type) => { const classes = { reboot: 'bg-warning', factory_reset: 'bg-danger', set_password: 'bg-info', set_params: 'bg-primary', get_params: 'bg-success', get_parameter_names: 'bg-success', get_parameter_attributes: 'bg-info', set_parameter_attributes: 'bg-info', push_template: 'bg-primary', firmware_upgrade: 'bg-secondary' }; return classes[type] || 'bg-secondary'; };
+                const getTaskTypeText = (type) => { const texts = { reboot: '重启', factory_reset: '恢复出厂', set_password: '修改密码', set_params: '设置参数', get_params: '读取参数', get_parameter_names: '枚举参数树', get_parameter_attributes: '读取参数属性', set_parameter_attributes: '设置参数属性', push_template: '下发模板', firmware_upgrade: '固件升级' }; return texts[type] || type; };
                 const getTaskStatusClass = (status) => { const classes = { pending: 'bg-secondary', processing: 'bg-primary', done: 'bg-success', failed: 'bg-danger' }; return classes[status] || 'bg-secondary'; };
                 const getTaskStatusText = (status) => { const texts = { pending: '待执行', processing: '执行中', done: '已完成', failed: '失败' }; return texts[status] || status; };
                 const getLogTypeClass = (type) => { const classes = { inform: 'bg-primary', request: 'bg-info', response: 'bg-success', error: 'bg-danger' }; return classes[type] || 'bg-secondary'; };
@@ -2238,11 +2356,12 @@
                 return {
                     currentPage, stats, devices, templates, tasks, logs, settings,
                     password,
-                    selectedDevices, selectAll, deviceFilter, deviceParams, currentDevice, currentLog,
+                    selectedDevices, selectAll, deviceFilter, deviceParams, rpcTree, rpcTreeFilter, selectedRpcNodes, filteredRpcTree, currentDevice, currentLog,
                     templateEdit, taskEdit,
-                    loadStats, loadDevices, loadTemplates, loadTasks, loadLogs, loadSettings,
-                    filterDevices, clearFilter, toggleSelectAll,
+                    loadStats, loadDevices, loadTemplates, loadTasks, loadLogs, loadSettings, loadRpcTree,
+                    filterDevices, clearFilter, toggleSelectAll, toggleRpcSelection,
                     viewDeviceParams, viewDeviceDetail, viewLogDetail, deleteDevice, deleteSelectedDevices,
+                    requestRpcTree, requestRpcValues, requestRpcAttributes, pushRpcValues, pushSelectedRpcValues, setRpcNotification,
                     openTemplateModal, saveTemplate, deleteTemplate,
                     openTaskModal, onTaskTypeChange, createTask, viewTaskDetail,
                     saveSettings, changePassword, getPageTitle, refreshCurrentPage, showAbout,

@@ -39,10 +39,11 @@ XR-ITMS (XREITA's TR-069 ITMS Server) is a lightweight ACS (Auto Configuration S
 - **Multi-Carrier Support**: Built-in parameter templates for CTC, CU, and CMCC
 - **Multi-Vendor Support**: Normalizes common Huawei, ZTE, FiberHome, and YouHua identity strings across TR-098/TR-181 models
 - **Dual Data Model**: Supports both TR-098 (InternetGatewayDevice.) and TR-181 (Device.) models
-- **Automatic Registration**: Intelligently matches device parameters and下发注册成功标志位 to complete device registration
-- **Password Management**: Reset super admin passwords for optical modems
+- **Carrier Registration Completion**: Sends the reported CTC, CU, or CMCC registration-complete leaves and marks local registration only after a successful CPE response
+- **Super-Admin Password Delivery**: Selects carrier passwords through vendor candidate paths and writes only private password leaves explicitly reported by the CPE
+- **RPC Parameter Tree**: Caches Inform and parameter-RPC data; supports tree discovery, value reads, writable-node edits, and notification attribute read/write
 - **Batch Operations**: Supports reboot, factory reset, parameter read/write, password reset, template push, and firmware download, with per-device trigger and CWMP completion tracking
-- **Web Dashboard**: Bootstrap-based admin interface for device management
+- **Web Dashboard**: Bootstrap-based device interface with a filterable, editable RPC parameter tree
 
 ## Requirements
 
@@ -156,9 +157,11 @@ Run the following commands where PHP CLI and curl are available:
 ```bash
 php tests/acs_regression.php
 ./tests/acs_http_smoke.sh
+# Validate a single TCP connection against a temporary Nginx/PHP-FPM endpoint
+php tests/acs_keepalive_client.php <host> <port>
 ```
 
-The regression suite covers Huawei, ZTE, FiberHome, and YouHua normalization; TR-098/TR-181 registration sessions; typed parameter writes; task completion; and firmware `TransferComplete`. The HTTP smoke suite covers routing, Basic/Digest authentication, and queued command dispatch.
+The regression suite covers Huawei, ZTE, FiberHome, and YouHua normalization; CTC/CU/CMCC registration-complete leaves; super-admin password candidates; TR-098/TR-181 sessions; RPC-tree discovery/read/write/attributes; task completion; and firmware `TransferComplete`. The HTTP smoke suite covers routing, Basic/Digest authentication, and queued command dispatch; the keep-alive client validates Inform, empty POST, RPC response, and final HTTP 204 on one TCP connection.
 
 ## Core Concepts
 

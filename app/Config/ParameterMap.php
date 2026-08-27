@@ -151,3 +151,47 @@ foreach ($fullParameterMap as &$ispTemplates) {
     }
 }
 unset($ispTemplates, $dataModelTemplates);
+
+
+/*
+ * Registration completion is distinct from the transport/session settings. All
+ * operator status nodes are held explicitly so an imported template can extend
+ * them without replacing the standard ManagementServer configuration.
+ *
+ * Password candidates are intentionally limited to paths already used by the
+ * built-in carrier/vendor templates. CwmpHandler selects a candidate only when
+ * the exact leaf has been reported by the CPE, preventing blind writes to a
+ * model-specific or unsupported private node.
+ */
+$knownPasswordCandidates = [
+    'Huawei' => [
+        'TR098' => [
+            'InternetGatewayDevice.X_HW_DeviceInfo.SuperPassword',
+            'InternetGatewayDevice.X_HW_UserInfo.AdminPassword',
+            'InternetGatewayDevice.X_HW_CMCC_Admin.SuperPassword'
+        ],
+        'TR181' => [
+            'Device.X_HW_DeviceInfo.SuperPassword',
+            'Device.X_HW_UserInfo.AdminPassword',
+            'Device.X_HW_CMCC_Admin.SuperPassword'
+        ]
+    ],
+    'ZTE' => [
+        'TR098' => ['InternetGatewayDevice.X_ZTE_UserAccount.SuperAdminPassword'],
+        'TR181' => ['Device.X_ZTE_UserAccount.SuperAdminPassword']
+    ]
+];
+foreach ($fullParameterMap as $carrier => &$carrierTemplates) {
+    foreach ($carrierTemplates as $model => &$modelTemplates) {
+        foreach ($modelTemplates as $vendor => &$template) {
+            $template['registration_complete_nodes'] = $template['register_nodes'] ?? [];
+            $template['super_password_nodes'] = array_values(array_unique(array_filter(array_merge(
+                !empty($template['super_password_node']) ? [$template['super_password_node']] : [],
+                $knownPasswordCandidates[$vendor][$model] ?? []
+            ))));
+        }
+        unset($template);
+    }
+    unset($modelTemplates);
+}
+unset($carrierTemplates);

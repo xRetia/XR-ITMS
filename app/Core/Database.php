@@ -119,6 +119,21 @@ class Database {
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP
         )");
 
+        $this->db->exec("CREATE TABLE IF NOT EXISTS cpe_parameters (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            device_id INTEGER NOT NULL,
+            parameter_name TEXT NOT NULL,
+            parameter_value TEXT,
+            parameter_type TEXT,
+            writable INTEGER DEFAULT 0,
+            is_object INTEGER DEFAULT 0,
+            notification INTEGER,
+            access_list TEXT,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(device_id, parameter_name)
+        )");
+        $this->db->exec("CREATE INDEX IF NOT EXISTS idx_cpe_parameters_device_name ON cpe_parameters(device_id, parameter_name)");
+
         $this->db->exec("CREATE TABLE IF NOT EXISTS task_executions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             task_id INTEGER NOT NULL,
@@ -179,6 +194,22 @@ class Database {
             updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
             PRIMARY KEY (session_key),
             KEY idx_acs_sessions_expiry (expires_at)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        $this->db->exec("CREATE TABLE IF NOT EXISTS cpe_parameters (
+            id INT NOT NULL AUTO_INCREMENT,
+            device_id INT NOT NULL,
+            parameter_name VARCHAR(512) NOT NULL,
+            parameter_value LONGTEXT DEFAULT NULL,
+            parameter_type VARCHAR(64) DEFAULT NULL,
+            writable TINYINT(1) NOT NULL DEFAULT 0,
+            is_object TINYINT(1) NOT NULL DEFAULT 0,
+            notification TINYINT DEFAULT NULL,
+            access_list TEXT DEFAULT NULL,
+            updated_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            PRIMARY KEY (id),
+            UNIQUE KEY uq_cpe_parameter (device_id, parameter_name),
+            KEY idx_cpe_parameters_device_name (device_id, parameter_name)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
         $this->db->exec("CREATE TABLE IF NOT EXISTS task_executions (

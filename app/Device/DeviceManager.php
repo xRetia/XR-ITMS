@@ -93,7 +93,186 @@ class DeviceManager {
             ':ip_address' => $_SERVER['REMOTE_ADDR'] ?? ''
         ]);
         
-        return $exists ? (int)$exists['id'] : (int)$db->lastInsertId();
+        $deviceId = $exists ? (int)$exists['id'] : (int)$db->lastInsertId();
+        $this->cacheParameters($deviceId, $deviceData['param_list'] ?? []);
+        return $deviceId;
+    }
+
+    /** Cache the latest Inform values as leaves in the RPC parameter tree. */
+    public function cacheParameters($deviceId, array $parameters) {
+        if ($deviceId <= 0 || empty($parameters)) {
+            return;
+        }
+        $records = [];
+        foreach ($parameters as $name => $value) {
+            if (!is_string($name) || $name === '') {
+                continue;
+            }
+            $records[] = [
+                'name' => $name,
+                'value' => is_scalar($value) ? (string)$value : '',
+                'type' => $this->inferParameterType($value),
+                'is_object' => 0
+            ];
+        }
+        $this->upsertParameterRecords($deviceId, $records);
+    }
+
+    /**
+     * Save GetParameterNames/Values/Attributes responses into the cached tree.
+     * Existing writable and value metadata are preserved when a response omits it.
+     */
+    public function cacheRpcResponse($serialNumber, array $records) {
+        $db = $this->database->getDb();
+        if (!$db || $serialNumber === '' || empty($records)) {
+            return;
+        }
+        $stmt = $db->prepare('SELECT id FROM cpe_devices WHERE serial_number = ?');
+        $stmt->execute([$serialNumber]);
+        $device = $stmt->fetch(PDO::FETCH_ASSOC);
+        if ($device) {
+            foreach ($records as &$record) {
+                if (isset($record['access_list']) && is_array($record['access_list'])) {
+                    $record['access_list'] = implode(',', array_filter(array_map('strval', $record['access_list'])));
+                }
+            }
+            unset($record);
+            $this->upsertParameterRecords((int)$device['id'], $records);
+        }
+    }
+
+    public function getRpcTree($deviceId, $prefix = '') {
+        $db = $this->database->getDb();
+        $deviceId = (int)$deviceId;
+        if (!$db || $deviceId <= 0) {
+            return [];
+        }
+        $prefix = trim((string)$prefix);
+        $sql = 'SELECT parameter_name, parameter_value, parameter_type, writable, is_object, notification, access_list, updated_at FROM cpe_parameters WHERE device_id = ?';
+        $params = [$deviceId];
+        if ($prefix !== '') {
+            $sql .= ' AND parameter_name LIKE ?';
+            $params[] = $prefix . '%';
+        }
+        $sql .= ' ORDER BY parameter_name';
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        $leaves = $stmt->fetchAll(PDO::FETCH_ASSOC);
+        if (empty($leaves)) {
+            $serialStmt = $db->prepare('SELECT serial_number FROM cpe_devices WHERE id = ?');
+            $serialStmt->execute([$deviceId]);
+            $serialNumber = (string)$serialStmt->fetchColumn();
+            $legacyParams = $this->getDeviceParams($serialNumber);
+            if (!empty($legacyParams)) {
+                $this->cacheParameters($deviceId, $legacyParams);
+                $stmt->execute($params);
+                $leaves = $stmt->fetchAll(PDO::FETCH_ASSOC);
+            }
+        }
+
+        $nodes = [];
+        foreach ($leaves as $leaf) {
+            $name = $leaf['parameter_name'];
+            $parts = explode('.', rtrim($name, '.'));
+            $parent = '';
+            foreach ($parts as $index => $part) {
+                $parent .= $part . '.';
+                if ($index < count($parts) - 1 && !isset($nodes[$parent])) {
+                    $nodes[$parent] = [
+                        'parameter_name' => $parent,
+                        'parameter_value' => '',
+                        'parameter_type' => 'object',
+                        'writable' => 0,
+                        'is_object' => 1,
+                        'notification' => null,
+                        'access_list' => '',
+                        'updated_at' => $leaf['updated_at']
+                    ];
+                }
+            }
+            $nodes[$name] = $leaf;
+        }
+        ksort($nodes, SORT_NATURAL | SORT_FLAG_CASE);
+        $result = [];
+        foreach ($nodes as $node) {
+            $path = $node['parameter_name'];
+            $node['level'] = max(0, substr_count(rtrim($path, '.'), '.') - 1);
+            $node['display_name'] = rtrim(strrchr(rtrim($path, '.'), '.') ?: $path, '.');
+            $node['has_children'] = !empty($node['is_object']);
+            $node['writable'] = !empty($node['writable']);
+            $result[] = $node;
+        }
+        return $result;
+    }
+
+    public function isWritableParameter($serialNumber, $parameterName) {
+        $db = $this->database->getDb();
+        if (!$db || $serialNumber === '' || $parameterName === '') {
+            return false;
+        }
+        $stmt = $db->prepare('SELECT cp.writable FROM cpe_parameters cp INNER JOIN cpe_devices cd ON cd.id = cp.device_id WHERE cd.serial_number = ? AND cp.parameter_name = ?');
+        $stmt->execute([$serialNumber, $parameterName]);
+        return (bool)$stmt->fetchColumn();
+    }
+
+    private function upsertParameterRecords($deviceId, array $records) {
+        $db = $this->database->getDb();
+        if (!$db || empty($records)) {
+            return;
+        }
+        if ($this->database->isSqlite()) {
+            $sql = "INSERT INTO cpe_parameters (device_id, parameter_name, parameter_value, parameter_type, writable, is_object, notification, access_list, updated_at)
+                VALUES (:device_id, :parameter_name, :parameter_value, :parameter_type, :writable, :is_object, :notification, :access_list, CURRENT_TIMESTAMP)
+                ON CONFLICT(device_id, parameter_name) DO UPDATE SET
+                    parameter_value = CASE WHEN excluded.parameter_value IS NULL THEN cpe_parameters.parameter_value ELSE excluded.parameter_value END,
+                    parameter_type = CASE WHEN excluded.parameter_type IS NULL OR excluded.parameter_type = '' THEN cpe_parameters.parameter_type ELSE excluded.parameter_type END,
+                    writable = CASE WHEN excluded.writable IS NULL THEN cpe_parameters.writable ELSE excluded.writable END,
+                    is_object = CASE WHEN excluded.is_object IS NULL THEN cpe_parameters.is_object ELSE excluded.is_object END,
+                    notification = CASE WHEN excluded.notification IS NULL THEN cpe_parameters.notification ELSE excluded.notification END,
+                    access_list = CASE WHEN excluded.access_list IS NULL THEN cpe_parameters.access_list ELSE excluded.access_list END,
+                    updated_at = CURRENT_TIMESTAMP";
+        } else {
+            $sql = "INSERT INTO cpe_parameters (device_id, parameter_name, parameter_value, parameter_type, writable, is_object, notification, access_list, updated_at)
+                VALUES (:device_id, :parameter_name, :parameter_value, :parameter_type, :writable, :is_object, :notification, :access_list, CURRENT_TIMESTAMP)
+                ON DUPLICATE KEY UPDATE
+                    parameter_value = IF(VALUES(parameter_value) IS NULL, parameter_value, VALUES(parameter_value)),
+                    parameter_type = IF(VALUES(parameter_type) IS NULL OR VALUES(parameter_type) = '', parameter_type, VALUES(parameter_type)),
+                    writable = IF(VALUES(writable) IS NULL, writable, VALUES(writable)),
+                    is_object = IF(VALUES(is_object) IS NULL, is_object, VALUES(is_object)),
+                    notification = IF(VALUES(notification) IS NULL, notification, VALUES(notification)),
+                    access_list = IF(VALUES(access_list) IS NULL, access_list, VALUES(access_list)),
+                    updated_at = CURRENT_TIMESTAMP";
+        }
+        $stmt = $db->prepare($sql);
+        $existingStmt = $db->prepare('SELECT parameter_value, parameter_type, writable, is_object, notification, access_list FROM cpe_parameters WHERE device_id = ? AND parameter_name = ?');
+        foreach ($records as $record) {
+            $name = trim((string)($record['name'] ?? ''));
+            if ($name === '') {
+                continue;
+            }
+            $existingStmt->execute([$deviceId, $name]);
+            $existing = $existingStmt->fetch(PDO::FETCH_ASSOC) ?: [];
+            $stmt->execute([
+                ':device_id' => $deviceId,
+                ':parameter_name' => $name,
+                ':parameter_value' => array_key_exists('value', $record) ? $record['value'] : ($existing['parameter_value'] ?? null),
+                ':parameter_type' => $record['type'] ?? ($existing['parameter_type'] ?? null),
+                ':writable' => $record['writable'] ?? ($existing['writable'] ?? 0),
+                ':is_object' => $record['is_object'] ?? ($existing['is_object'] ?? 0),
+                ':notification' => array_key_exists('notification', $record) ? $record['notification'] : ($existing['notification'] ?? null),
+                ':access_list' => array_key_exists('access_list', $record) ? $record['access_list'] : ($existing['access_list'] ?? null)
+            ]);
+        }
+    }
+
+    private function inferParameterType($value) {
+        if (is_bool($value)) {
+            return 'boolean';
+        }
+        if (is_int($value)) {
+            return 'int';
+        }
+        return 'string';
     }
     
     private function extractParamValue($paramList, $keys) {

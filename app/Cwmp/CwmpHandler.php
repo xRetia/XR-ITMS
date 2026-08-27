@@ -227,6 +227,12 @@ class CwmpHandler {
         $session = $this->getSession($sessionKey);
         $serialNumber = $session['serial_number'] ?? 'acs';
         $this->database->writeLog(strtolower($method), $rawPost, $serialNumber);
+        if ($success && $session && $this->deviceManager) {
+            $records = $this->parseParameterRecords($rawPost, $method);
+            if (!empty($records)) {
+                $this->deviceManager->cacheRpcResponse($serialNumber, $records);
+            }
+        }
         $activeCommand = $this->getActiveCommand($session);
         if (($activeCommand['method'] ?? '') === 'Download' && $method === 'DownloadResponse' && $success) {
             // The image transfer itself is asynchronous; wait for TransferComplete.
@@ -280,6 +286,9 @@ class CwmpHandler {
 
         if ($success && !empty($command['mark_registered']) && $this->deviceManager) {
             $this->deviceManager->markDeviceRegistered($session['serial_number']);
+        }
+        if ($success && !empty($command['parameter_attributes']) && $this->deviceManager) {
+            $this->deviceManager->cacheRpcResponse($session['serial_number'], $command['parameter_attributes']);
         }
         if (!empty($command['task_id'])) {
             $this->markTaskComplete($command, $success);
@@ -345,7 +354,7 @@ class CwmpHandler {
             if (!is_array($params) || empty($params)) {
                 return null;
             }
-            $params = $this->filterSupportedParams($params, $deviceData['param_list']);
+            $params = $this->filterWritableTaskParams($deviceData, $params);
             if (empty($params)) {
                 return null;
             }
@@ -399,6 +408,45 @@ class CwmpHandler {
             return array_merge($base, [
                 'method' => 'GetParameterValues',
                 'parameter_names' => array_values(array_unique(array_map('trim', $names)))
+            ]);
+        }
+        if ($taskType === 'get_parameter_names') {
+            $path = trim((string)($taskParams['parameter_path'] ?? ''));
+            $root = $this->detectDataModel($deviceData['param_list']) === 'TR181' ? 'Device.' : 'InternetGatewayDevice.';
+            if ($path === '') {
+                $path = $root;
+            }
+            if (!preg_match('/^(Device|InternetGatewayDevice)\./', $path)) {
+                return null;
+            }
+            if (substr($path, -1) !== '.') {
+                $path .= '.';
+            }
+            return array_merge($base, [
+                'method' => 'GetParameterNames',
+                'parameter_path' => $path,
+                'next_level' => !empty($taskParams['next_level'])
+            ]);
+        }
+        if ($taskType === 'get_parameter_attributes') {
+            $names = $this->normalizeParameterNames($taskParams['parameter_names'] ?? []);
+            if (empty($names)) {
+                return null;
+            }
+            return array_merge($base, [
+                'method' => 'GetParameterAttributes',
+                'parameter_names' => $names
+            ]);
+        }
+        if ($taskType === 'set_parameter_attributes') {
+            $attributes = $this->normalizeParameterAttributes($taskParams['attributes'] ?? []);
+            if (empty($attributes)) {
+                return null;
+            }
+            return array_merge($base, [
+                'method' => 'SetParameterAttributes',
+                'attributes' => $attributes,
+                'parameter_attributes' => $attributes
             ]);
         }
         if ($taskType === 'firmware_upgrade') {
@@ -463,7 +511,9 @@ class CwmpHandler {
     public function generateSetParams($deviceInfo, $paramList, $setPassword = true, array $server = []) {
         $isp = $deviceInfo['isp_type'] ?? $this->detectIsp($deviceInfo, $paramList);
         $template = $this->matchParameterTemplate($isp, $deviceInfo['manufacturer'] ?? '', $paramList);
-        $params = is_array($template['register_nodes'] ?? null) ? $template['register_nodes'] : [];
+        $params = is_array($template['registration_complete_nodes'] ?? null)
+            ? $template['registration_complete_nodes']
+            : (is_array($template['register_nodes'] ?? null) ? $template['register_nodes'] : []);
         $settings = $this->getSettings();
         $root = $this->detectDataModel($paramList) === 'TR181' ? 'Device.' : 'InternetGatewayDevice.';
 
@@ -518,6 +568,143 @@ class CwmpHandler {
         return $result;
     }
 
+    /**
+     * Keep legacy custom writes working, while limiting RPC-tree writes to
+     * parameters present in the latest Inform or discovery response. A tree
+     * node marked writable is preferred; unknown metadata is allowed because
+     * many ONTs do not expose GetParameterNames on bootstrap.
+     */
+    private function filterWritableTaskParams(array $deviceData, array $params) {
+        $reported = is_array($deviceData['param_list'] ?? null) ? $deviceData['param_list'] : [];
+        if (!$this->deviceManager) {
+            return $this->filterSupportedParams($params, $reported);
+        }
+        $serialNumber = $deviceData['device_info']['serial_number'] ?? '';
+        $result = [];
+        foreach ($params as $name => $value) {
+            if (!is_string($name) || $name === '') {
+                continue;
+            }
+            if (array_key_exists($name, $reported) || $this->deviceManager->isWritableParameter($serialNumber, $name)) {
+                $result[$name] = $value;
+            }
+        }
+        return $result;
+    }
+
+    private function normalizeParameterNames($names) {
+        if (is_string($names)) {
+            $names = preg_split('/[\\r\\n,]+/', $names, -1, PREG_SPLIT_NO_EMPTY);
+        }
+        if (!is_array($names)) {
+            return [];
+        }
+        $result = [];
+        foreach ($names as $name) {
+            $name = trim((string)$name);
+            if (preg_match('/^(Device|InternetGatewayDevice)(?:\\.[A-Za-z0-9_-]+)+\\.?$/', $name)) {
+                $result[$name] = true;
+            }
+        }
+        return array_keys($result);
+    }
+
+    private function normalizeParameterAttributes($attributes) {
+        if (!is_array($attributes)) {
+            return [];
+        }
+        $result = [];
+        foreach ($attributes as $key => $attribute) {
+            if (!is_array($attribute)) {
+                $attribute = ['name' => is_string($key) ? $key : '', 'notification' => $attribute];
+            }
+            $name = trim((string)($attribute['name'] ?? (is_string($key) ? $key : '')));
+            if (empty($this->normalizeParameterNames([$name]))) {
+                continue;
+            }
+            $notification = isset($attribute['notification']) ? (int)$attribute['notification'] : 0;
+            if ($notification < 0 || $notification > 6) {
+                continue;
+            }
+            $accessList = $attribute['access_list'] ?? [];
+            if (is_string($accessList)) {
+                $accessList = preg_split('/[\\r\\n,]+/', $accessList, -1, PREG_SPLIT_NO_EMPTY);
+            }
+            $accessList = is_array($accessList) ? array_values(array_unique(array_filter(array_map('trim', $accessList)))) : [];
+            $result[] = [
+                'name' => $name,
+                'notification_change' => array_key_exists('notification_change', $attribute) ? !empty($attribute['notification_change']) : true,
+                'notification' => $notification,
+                'access_list_change' => !empty($attribute['access_list_change']),
+                'access_list' => $accessList,
+                'is_object' => substr($name, -1) === '.' ? 1 : 0
+            ];
+        }
+        return $result;
+    }
+
+    private function parseParameterRecords($xml, $method) {
+        if (!in_array($method, ['GetParameterNamesResponse', 'GetParameterValuesResponse', 'GetParameterAttributesResponse'], true)) {
+            return [];
+        }
+        libxml_use_internal_errors(true);
+        $dom = new DOMDocument();
+        if (!@$dom->loadXML($xml, LIBXML_NONET | LIBXML_NOCDATA)) {
+            libxml_clear_errors();
+            libxml_use_internal_errors(false);
+            return [];
+        }
+        $xpath = new DOMXPath($dom);
+        $records = [];
+        if ($method === 'GetParameterNamesResponse') {
+            foreach ($xpath->query('//*[local-name()="ParameterInfoStruct"]') as $node) {
+                $name = $xpath->query('./*[local-name()="Name"]', $node)->item(0);
+                $writable = $xpath->query('./*[local-name()="Writable"]', $node)->item(0);
+                if ($name && trim($name->textContent) !== '') {
+                    $path = trim($name->textContent);
+                    $records[] = [
+                        'name' => $path,
+                        'writable' => $writable && in_array(strtolower(trim($writable->textContent)), ['1', 'true'], true) ? 1 : 0,
+                        'is_object' => substr($path, -1) === '.' ? 1 : 0
+                    ];
+                }
+            }
+        } elseif ($method === 'GetParameterValuesResponse') {
+            foreach ($xpath->query('//*[local-name()="ParameterValueStruct"]') as $node) {
+                $name = $xpath->query('./*[local-name()="Name"]', $node)->item(0);
+                $value = $xpath->query('./*[local-name()="Value"]', $node)->item(0);
+                if ($name && trim($name->textContent) !== '') {
+                    $records[] = [
+                        'name' => trim($name->textContent),
+                        'value' => $value ? $value->textContent : '',
+                        'type' => $value ? ($value->getAttributeNS('http://www.w3.org/2001/XMLSchema-instance', 'type') ?: 'string') : 'string',
+                        'is_object' => 0
+                    ];
+                }
+            }
+        } else {
+            foreach ($xpath->query('//*[local-name()="ParameterAttributeStruct"]') as $node) {
+                $name = $xpath->query('./*[local-name()="Name"]', $node)->item(0);
+                $notification = $xpath->query('./*[local-name()="Notification"]', $node)->item(0);
+                if ($name && trim($name->textContent) !== '') {
+                    $accessList = [];
+                    foreach ($xpath->query('./*[local-name()="AccessList"]/*', $node) as $entry) {
+                        $accessList[] = trim($entry->textContent);
+                    }
+                    $records[] = [
+                        'name' => trim($name->textContent),
+                        'notification' => $notification ? (int)trim($notification->textContent) : 0,
+                        'access_list' => implode(',', array_filter($accessList)),
+                        'is_object' => 0
+                    ];
+                }
+            }
+        }
+        libxml_clear_errors();
+        libxml_use_internal_errors(false);
+        return $records;
+    }
+
     public function detectIsp($deviceInfo, $paramList) {
         $haystack = strtoupper(implode("\n", array_merge(array_keys((array)$paramList), array_values((array)$paramList))));
         if (strpos($haystack, 'X_CT-COM') !== false || strpos($haystack, 'TELECOM') !== false) {
@@ -560,8 +747,11 @@ class CwmpHandler {
     }
 
     public function matchParameterTemplate($isp, $manufacturer, $paramList) {
+        global $fullParameterMap;
         $dataModel = $this->detectDataModel($paramList);
         $manufacturer = $this->normalizeManufacturer($manufacturer);
+        $group = $fullParameterMap[$isp][$dataModel] ?? [];
+        $builtInTemplate = $group[$manufacturer] ?? ($group['*'] ?? []);
         $db = $this->database->getDb();
 
         if ($db) {
@@ -571,12 +761,10 @@ class CwmpHandler {
             $stmt->execute([$isp, $dataModel, $manufacturer]);
             $template = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($template) {
-                return $this->normalizeTemplate($template);
+                return $this->mergeTemplateWithBuiltIn($this->normalizeTemplate($template), $builtInTemplate);
             }
         }
 
-        global $fullParameterMap;
-        $group = $fullParameterMap[$isp][$dataModel] ?? [];
         if (isset($group[$manufacturer])) {
             return $this->normalizeTemplate($group[$manufacturer]);
         }
@@ -588,11 +776,22 @@ class CwmpHandler {
             $stmt->execute([$isp, $dataModel]);
             $template = $stmt->fetch(PDO::FETCH_ASSOC);
             if ($template) {
-                return $this->normalizeTemplate($template);
+                return $this->mergeTemplateWithBuiltIn($this->normalizeTemplate($template), $builtInTemplate);
             }
         }
 
         return isset($group['*']) ? $this->normalizeTemplate($group['*']) : [];
+    }
+
+    private function mergeTemplateWithBuiltIn(array $template, array $builtInTemplate) {
+        $builtInTemplate = $this->normalizeTemplate($builtInTemplate);
+        $template['super_password_nodes'] = array_values(array_unique(array_filter(array_merge(
+            $template['super_password_nodes'] ?? [],
+            !empty($template['super_password_node']) ? [$template['super_password_node']] : [],
+            $builtInTemplate['super_password_nodes'] ?? [],
+            !empty($builtInTemplate['super_password_node']) ? [$builtInTemplate['super_password_node']] : []
+        ), 'is_string')));
+        return $template;
     }
 
     private function normalizeTemplate(array $template) {
@@ -600,6 +799,16 @@ class CwmpHandler {
             $template['register_nodes'] = json_decode($template['register_nodes'], true) ?: [];
         }
         $template['register_nodes'] = is_array($template['register_nodes'] ?? null) ? $template['register_nodes'] : [];
+        if (isset($template['registration_complete_nodes']) && is_string($template['registration_complete_nodes'])) {
+            $template['registration_complete_nodes'] = json_decode($template['registration_complete_nodes'], true) ?: [];
+        }
+        $template['registration_complete_nodes'] = is_array($template['registration_complete_nodes'] ?? null)
+            ? $template['registration_complete_nodes']
+            : $template['register_nodes'];
+        if (isset($template['super_password_nodes']) && is_string($template['super_password_nodes'])) {
+            $template['super_password_nodes'] = json_decode($template['super_password_nodes'], true) ?: [];
+        }
+        $template['super_password_nodes'] = is_array($template['super_password_nodes'] ?? null) ? $template['super_password_nodes'] : [];
         return $template;
     }
 
@@ -611,7 +820,7 @@ class CwmpHandler {
         if (!empty($template['super_password_nodes']) && is_array($template['super_password_nodes'])) {
             $candidates = array_merge($candidates, $template['super_password_nodes']);
         }
-        foreach ($candidates as $candidate) {
+        foreach (array_values(array_unique(array_filter($candidates, 'is_string'))) as $candidate) {
             if (array_key_exists($candidate, $paramList)) {
                 return $candidate;
             }
@@ -661,6 +870,38 @@ class CwmpHandler {
                 $body .= '<string>' . $this->xml($name) . '</string>';
             }
             $body .= '</ParameterNames></cwmp:GetParameterValues>';
+            return $this->generateEnvelope($body, $requestId, $namespace);
+        }
+        if ($method === 'GetParameterNames') {
+            $body = '<cwmp:GetParameterNames><ParameterPath>' . $this->xml($command['parameter_path'] ?? '') . '</ParameterPath>' .
+                '<NextLevel>' . (!empty($command['next_level']) ? '1' : '0') . '</NextLevel></cwmp:GetParameterNames>';
+            return $this->generateEnvelope($body, $requestId, $namespace);
+        }
+        if ($method === 'GetParameterAttributes') {
+            $names = $command['parameter_names'] ?? [];
+            $body = '<cwmp:GetParameterAttributes><ParameterNames SOAP-ENV:arrayType="xsd:string[' . count($names) . ']">';
+            foreach ($names as $name) {
+                $body .= '<string>' . $this->xml($name) . '</string>';
+            }
+            $body .= '</ParameterNames></cwmp:GetParameterAttributes>';
+            return $this->generateEnvelope($body, $requestId, $namespace);
+        }
+        if ($method === 'SetParameterAttributes') {
+            $attributes = $command['attributes'] ?? [];
+            $body = '<cwmp:SetParameterAttributes><cwmp:ParameterList SOAP-ENV:arrayType="cwmp:SetParameterAttributesStruct[' . count($attributes) . ']">';
+            foreach ($attributes as $attribute) {
+                $accessList = $attribute['access_list'] ?? [];
+                $body .= '<cwmp:SetParameterAttributesStruct><Name>' . $this->xml($attribute['name']) . '</Name>' .
+                    '<NotificationChange>' . (!empty($attribute['notification_change']) ? '1' : '0') . '</NotificationChange>' .
+                    '<Notification>' . (int)($attribute['notification'] ?? 0) . '</Notification>' .
+                    '<AccessListChange>' . (!empty($attribute['access_list_change']) ? '1' : '0') . '</AccessListChange>' .
+                    '<AccessList SOAP-ENV:arrayType="xsd:string[' . count($accessList) . ']">';
+                foreach ($accessList as $entry) {
+                    $body .= '<string>' . $this->xml($entry) . '</string>';
+                }
+                $body .= '</AccessList></cwmp:SetParameterAttributesStruct>';
+            }
+            $body .= '</cwmp:ParameterList></cwmp:SetParameterAttributes>';
             return $this->generateEnvelope($body, $requestId, $namespace);
         }
         if ($method === 'Download') {
@@ -956,14 +1197,18 @@ class CwmpHandler {
     private function soapResponse($body, $serialNumber = 'acs') {
         return [
             'status' => 200,
-            'headers' => ['Content-Type' => 'text/xml; charset=utf-8'],
+            'headers' => [
+                'Content-Type' => 'text/xml; charset=utf-8',
+                'Content-Length' => (string)strlen($body),
+                'Connection' => 'keep-alive'
+            ],
             'body' => $body,
             'serial_number' => $serialNumber
         ];
     }
 
     private function emptyHttpResponse() {
-        return ['status' => 204, 'headers' => [], 'body' => ''];
+        return ['status' => 204, 'headers' => ['Content-Length' => '0', 'Connection' => 'keep-alive'], 'body' => ''];
     }
 
     private function verifyAcsAuthentication() {
