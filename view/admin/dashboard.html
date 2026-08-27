@@ -985,10 +985,163 @@
                 max-width: 120px;
             }
         }
+
+        /* XR-ITMS visual system: concise operations-focused glass UI */
+        :root {
+            --app-bg: #eef4ff;
+            --app-orb-a: rgba(99, 102, 241, .20);
+            --app-orb-b: rgba(14, 165, 233, .16);
+            --surface: rgba(255, 255, 255, .78);
+            --surface-strong: rgba(255, 255, 255, .94);
+            --surface-muted: rgba(248, 251, 255, .72);
+            --surface-hover: rgba(241, 245, 255, .9);
+            --text-main: #14213d;
+            --text-muted: #65718a;
+            --line: rgba(135, 153, 187, .22);
+            --shadow-sm: 0 8px 24px rgba(32, 58, 115, .07);
+            --shadow-lg: 0 22px 60px rgba(32, 58, 115, .13);
+            --accent: #4f46e5;
+            --accent-2: #0ea5e9;
+            --accent-soft: rgba(79, 70, 229, .12);
+            --success-soft: rgba(16, 185, 129, .13);
+            --warning-soft: rgba(245, 158, 11, .14);
+        }
+
+        :root[data-theme="dark"] {
+            --gray-50: #111827;
+            --gray-100: #121a2b;
+            --gray-200: #202b40;
+            --gray-300: #32415c;
+            --gray-400: #8291aa;
+            --gray-500: #a0aec0;
+            --gray-600: #bdc9d9;
+            --gray-700: #d7e0ee;
+            --gray-800: #edf3fa;
+            --gray-900: #f8fbff;
+            --app-bg: #090f1d;
+            --app-orb-a: rgba(99, 102, 241, .19);
+            --app-orb-b: rgba(14, 165, 233, .12);
+            --surface: rgba(19, 29, 48, .77);
+            --surface-strong: rgba(23, 34, 55, .95);
+            --surface-muted: rgba(26, 39, 63, .72);
+            --surface-hover: rgba(42, 57, 84, .76);
+            --text-main: #edf3fa;
+            --text-muted: #9aabc3;
+            --line: rgba(156, 180, 217, .16);
+            --shadow-sm: 0 10px 28px rgba(0, 0, 0, .20);
+            --shadow-lg: 0 24px 70px rgba(0, 0, 0, .38);
+            --accent-soft: rgba(129, 140, 248, .18);
+            --success-soft: rgba(16, 185, 129, .18);
+            --warning-soft: rgba(245, 158, 11, .17);
+        }
+
+        html { background: var(--app-bg); }
+        body { background: var(--app-bg); color: var(--text-main); min-height: 100vh; }
+        #app { min-height: 100vh; position: relative; isolation: isolate; }
+        #app::before, #app::after { content: ''; position: fixed; z-index: -1; border-radius: 50%; pointer-events: none; filter: blur(1px); }
+        #app::before { width: 520px; height: 520px; top: -230px; right: 7vw; background: radial-gradient(circle, var(--app-orb-a), transparent 68%); }
+        #app::after { width: 420px; height: 420px; bottom: -180px; left: 12vw; background: radial-gradient(circle, var(--app-orb-b), transparent 70%); }
+
+        .sidebar { background: linear-gradient(168deg, rgba(15, 23, 42, .96) 0%, rgba(20, 31, 55, .90) 52%, rgba(30, 41, 82, .94) 100%); border-right: 1px solid rgba(255,255,255,.10); box-shadow: 12px 0 42px rgba(15, 23, 42, .10); backdrop-filter: blur(22px); }
+        .sidebar::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(130deg, rgba(255,255,255,.08), transparent 34%); }
+        .sidebar-header, .sidebar-nav, .sidebar-footer { position: relative; z-index: 1; }
+        .sidebar-header { height: 76px; padding: 0 20px; }
+        .sidebar-brand { letter-spacing: -.4px; font-weight: 700; }
+        .sidebar-brand-icon { width: 40px; height: 40px; border-radius: 13px; background: linear-gradient(135deg, #6d5dfc, #26b6f6); box-shadow: 0 10px 22px rgba(56, 91, 241, .35); }
+        .nav-section-title { color: rgba(202,215,239,.55); padding: 20px 14px 8px; letter-spacing: 1.1px; }
+        .nav-link { border: 1px solid transparent; color: rgba(224,232,248,.72); border-radius: 11px; margin-bottom: 5px; padding: 11px 13px; }
+        .nav-link:hover { background: rgba(255,255,255,.09); border-color: rgba(255,255,255,.08); transform: translateX(2px); }
+        .nav-link.active { background: linear-gradient(135deg, rgba(108,92,252,.92), rgba(47,152,243,.88)); box-shadow: 0 10px 22px rgba(49, 86, 215, .25); }
+
+        .main-content { position: relative; }
+        .top-header { height: 76px; background: rgba(255,255,255,.61); border-bottom: 1px solid var(--line); padding: 0 32px; backdrop-filter: blur(20px); }
+        :root[data-theme="dark"] .top-header { background: rgba(11, 18, 33, .64); }
+        .page-title { color: var(--text-main); font-weight: 720; letter-spacing: -.5px; }
+        .page-title::after { content: 'ACS 控制台'; display: block; margin-top: 2px; color: var(--text-muted); font-size: 11px; font-weight: 600; letter-spacing: .7px; text-transform: uppercase; }
+        .header-actions { gap: 10px; }
+        .header-btn { width: 38px; height: 38px; border: 1px solid var(--line); background: var(--surface); color: var(--text-muted); box-shadow: 0 4px 12px rgba(39, 59, 96, .04); }
+        .header-btn:hover { background: var(--surface-hover); color: var(--accent); border-color: rgba(79,70,229,.28); transform: translateY(-1px); }
+        .user-menu { background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-sm); }
+        .user-menu:hover { background: var(--surface-hover); }
+        .user-name, .page-card-title, .modal-title, .card-title, .settings-section-title { color: var(--text-main); }
+        .user-avatar { background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 5px 12px rgba(59, 91, 219, .25); }
+
+        .content-area { padding: 30px 32px 42px; max-width: 1920px; width: 100%; }
+        .stats-grid { gap: 16px; }
+        .stat-card, .page-card { background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-sm); backdrop-filter: blur(18px); }
+        .stat-card { position: relative; overflow: hidden; border-radius: 17px; padding: 21px; animation: rise-in .52s both; }
+        .stat-card:nth-child(2) { animation-delay: .06s; }
+        .stat-card:nth-child(3) { animation-delay: .12s; }
+        .stat-card:nth-child(4) { animation-delay: .18s; }
+        .stat-card::after { content: ''; width: 120px; height: 120px; position: absolute; right: -46px; bottom: -68px; border-radius: 50%; background: radial-gradient(circle, var(--accent-soft), transparent 68%); }
+        .stat-card:hover { transform: translateY(-4px); box-shadow: var(--shadow-lg); border-color: rgba(79,70,229,.20); }
+        .stat-label, .text-muted, .settings-section-desc { color: var(--text-muted) !important; }
+        .stat-value { color: var(--text-main); letter-spacing: -1.2px; }
+        .stat-icon { border: 1px solid rgba(255,255,255,.32); box-shadow: inset 0 1px 0 rgba(255,255,255,.35); }
+        .stat-icon.blue { background: var(--accent-soft); color: var(--accent); }
+        .stat-icon.green { background: var(--success-soft); color: #059669; }
+        .stat-icon.cyan { background: rgba(14,165,233,.13); color: #0284c7; }
+        .stat-icon.orange { background: var(--warning-soft); color: #d97706; }
+        .page-card { border-radius: 17px; overflow: hidden; }
+        .page-card-header { padding: 18px 22px; border-bottom-color: var(--line); background: linear-gradient(90deg, var(--surface-strong), transparent); }
+        .page-card-body { padding: 22px; }
+        .empty-state { color: var(--text-muted); }
+        .empty-state i { color: var(--accent); opacity: .72; }
+
+        .btn { border-radius: 10px; font-weight: 620; letter-spacing: -.1px; }
+        .btn-primary { background: linear-gradient(135deg, #5b4cf2 0%, #218ee4 100%); box-shadow: 0 8px 18px rgba(60, 86, 219, .25); }
+        .btn-primary:hover { box-shadow: 0 12px 24px rgba(60, 86, 219, .34); }
+        .btn-secondary, .btn-icon { background: var(--surface-muted); color: var(--text-muted); border: 1px solid var(--line); }
+        .btn-secondary:hover, .btn-icon:hover { background: var(--surface-hover); color: var(--accent); }
+        .btn-outline-secondary { border-color: var(--line); color: var(--text-muted); }
+        .btn-outline-secondary:hover { background: var(--surface-hover); color: var(--text-main); border-color: rgba(79,70,229,.28); }
+        .btn-danger, .btn-icon-danger { background: rgba(239,68,68,.09); color: #e54c5f; border: 1px solid rgba(239,68,68,.12); }
+
+        .filter-bar { padding: 12px; gap: 9px; background: var(--surface-muted); border: 1px solid var(--line); border-radius: 13px; }
+        .form-control, .form-select { background-color: var(--surface-strong); border-color: var(--line); color: var(--text-main); border-radius: 10px; }
+        .form-control::placeholder { color: var(--text-muted); opacity: .76; }
+        .form-control:focus, .form-select:focus { background-color: var(--surface-strong); color: var(--text-main); border-color: rgba(79,70,229,.62); box-shadow: 0 0 0 3px var(--accent-soft); }
+        .form-control:disabled { background: var(--surface-muted); color: var(--text-muted); }
+        .form-label, .form-check-label { color: var(--text-main); }
+        .table { --bs-table-bg: transparent; --bs-table-color: var(--text-main); --bs-table-hover-bg: transparent; --bs-table-border-color: var(--line); }
+        .table thead th { background: var(--surface-muted); color: var(--text-muted); border-bottom-color: var(--line); }
+        .table tbody td { color: var(--text-main); border-bottom-color: var(--line); }
+        .table tbody tr { transition: background .18s ease; }
+        .table tbody tr:hover td { background: var(--surface-hover); }
+        code { background: var(--surface-hover); color: var(--accent); }
+        .param-key { color: var(--accent); } .param-value { color: var(--text-main); }
+
+        .modal-content { background: var(--surface-strong); color: var(--text-main); border: 1px solid var(--line); box-shadow: var(--shadow-lg); backdrop-filter: blur(24px); }
+        .modal-header, .modal-footer { border-color: var(--line); }
+        .modal-backdrop.show { opacity: .48; }
+        :root[data-theme="dark"] .btn-close { filter: invert(1) grayscale(1); }
+        :root[data-theme="dark"] .alert { color: var(--text-main); background-color: var(--surface-muted); border-color: var(--line); }
+        :root[data-theme="dark"] .table-light > * { --bs-table-bg: rgba(255,255,255,.04); color: var(--text-main); }
+        :root[data-theme="dark"] .bg-light { background-color: var(--surface-muted) !important; }
+        :root[data-theme="dark"] .dropdown-menu { background: var(--surface-strong); border-color: var(--line); }
+        :root[data-theme="dark"] .form-select { background-image: var(--bs-form-select-bg-img); }
+
+        .status-pulse { display: inline-flex; align-items: center; gap: 7px; color: var(--text-muted); font-size: 12px; font-weight: 600; margin-right: 4px; }
+        .status-pulse::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #22c55e; box-shadow: 0 0 0 0 rgba(34,197,94,.48); animation: pulse 2.2s infinite; }
+        .mobile-nav-toggle, .sidebar-backdrop { display: none; }
+        .fade-enter-active, .fade-leave-active { transition: opacity .24s ease, transform .24s ease; }
+        .fade-enter-from, .fade-leave-to { opacity: 0; transform: translateY(6px); }
+        @keyframes rise-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes pulse { 70% { box-shadow: 0 0 0 7px rgba(34,197,94,0); } 100% { box-shadow: 0 0 0 0 rgba(34,197,94,0); } }
+        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; scroll-behavior: auto !important; transition-duration: .01ms !important; } }
+        @media (max-width: 768px) {
+            .top-header { height: 68px; padding: 0 16px; } .content-area { padding: 18px 16px 30px; }
+            .page-title { font-size: 17px; } .page-title::after { display: none; } .user-name, .status-pulse { display: none; }
+            .mobile-nav-toggle { display: inline-flex; } .sidebar { width: min(278px, 85vw); transform: translateX(-104%); box-shadow: 16px 0 40px rgba(0,0,0,.26); }
+            #app.sidebar-open .sidebar { transform: translateX(0); } #app.sidebar-open .sidebar-backdrop { display: block; position: fixed; z-index: 900; inset: 0; background: rgba(8,15,30,.36); backdrop-filter: blur(2px); }
+            .page-card-header { align-items: flex-start; gap: 12px; flex-direction: column; } .page-card-header > div { display: flex; flex-wrap: wrap; gap: 7px; }
+            .stats-grid { gap: 12px; } .stat-card { padding: 18px; } .stat-value { font-size: 28px; }
+        }
     </style>
 </head>
 <body>
-    <div id="app">
+    <div id="app" :class="{ 'sidebar-open': sidebarOpen }">
+        <div class="sidebar-backdrop" @click="sidebarOpen = false"></div>
         <!-- Sidebar -->
         <aside class="sidebar">
             <div class="sidebar-header">
@@ -1002,30 +1155,30 @@
             <nav class="sidebar-nav">
                 <div class="nav-section">
                     <div class="nav-section-title">主菜单</div>
-                    <a class="nav-link" :class="{ active: currentPage === 'dashboard' }" @click="currentPage = 'dashboard'">
+                    <a class="nav-link" :class="{ active: currentPage === 'dashboard' }" @click="navigate('dashboard')">
                         <i class="bi bi-speedometer2"></i>
                         <span>仪表盘</span>
                     </a>
-                    <a class="nav-link" :class="{ active: currentPage === 'devices' }" @click="currentPage = 'devices'">
+                    <a class="nav-link" :class="{ active: currentPage === 'devices' }" @click="navigate('devices')">
                         <i class="bi bi-hdd-rack"></i>
                         <span>设备管理</span>
                     </a>
-                    <a class="nav-link" :class="{ active: currentPage === 'templates' }" @click="currentPage = 'templates'">
+                    <a class="nav-link" :class="{ active: currentPage === 'templates' }" @click="navigate('templates')">
                         <i class="bi bi-file-earmark-text"></i>
                         <span>参数模板</span>
                     </a>
-                    <a class="nav-link" :class="{ active: currentPage === 'tasks' }" @click="currentPage = 'tasks'">
+                    <a class="nav-link" :class="{ active: currentPage === 'tasks' }" @click="navigate('tasks')">
                         <i class="bi bi-list-task"></i>
                         <span>批量任务</span>
                     </a>
                 </div>
                 <div class="nav-section">
                     <div class="nav-section-title">系统</div>
-                    <a class="nav-link" :class="{ active: currentPage === 'logs' }" @click="currentPage = 'logs'">
+                    <a class="nav-link" :class="{ active: currentPage === 'logs' }" @click="navigate('logs')">
                         <i class="bi bi-journal-text"></i>
                         <span>日志审计</span>
                     </a>
-                    <a class="nav-link" :class="{ active: currentPage === 'settings' }" @click="currentPage = 'settings'">
+                    <a class="nav-link" :class="{ active: currentPage === 'settings' }" @click="navigate('settings')">
                         <i class="bi bi-gear"></i>
                         <span>系统设置</span>
                     </a>
@@ -1043,8 +1196,13 @@
         <main class="main-content">
             <!-- Top Header -->
             <header class="top-header">
-                <h1 class="page-title">{{ getPageTitle() }}</h1>
+                <div class="d-flex align-items-center gap-2">
+                    <button class="header-btn mobile-nav-toggle" title="打开导航" @click="sidebarOpen = !sidebarOpen"><i class="bi bi-list"></i></button>
+                    <h1 class="page-title">{{ getPageTitle() }}</h1>
+                </div>
                 <div class="header-actions">
+                    <span class="status-pulse" title="ACS 服务状态">服务在线</span>
+                    <button class="header-btn" :title="isDarkTheme ? '切换到亮色主题' : '切换到暗色主题'" @click="toggleTheme"><i :class="isDarkTheme ? 'bi bi-sun' : 'bi bi-moon-stars'"></i></button>
                     <button class="header-btn" title="刷新" @click="refreshCurrentPage()">
                         <i class="bi bi-arrow-clockwise"></i>
                     </button>
@@ -1893,6 +2051,22 @@
         createApp({
             setup() {
                 const currentPage = ref('dashboard');
+                const sidebarOpen = ref(false);
+                const savedTheme = localStorage.getItem('xritms_theme');
+                const isDarkTheme = ref(savedTheme ? savedTheme === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches);
+                const applyTheme = (isDark) => {
+                    document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
+                    localStorage.setItem('xritms_theme', isDark ? 'dark' : 'light');
+                };
+                applyTheme(isDarkTheme.value);
+                const toggleTheme = () => {
+                    isDarkTheme.value = !isDarkTheme.value;
+                    applyTheme(isDarkTheme.value);
+                };
+                const navigate = (page) => {
+                    currentPage.value = page;
+                    sidebarOpen.value = false;
+                };
                 const stats = ref({ total: 0, online: 0, registered: 0, offline: 0 });
                 const devices = ref([]);
                 const templates = ref([]);
@@ -2354,7 +2528,7 @@
                 const getLogTypeText = (type) => { const texts = { inform: 'Inform', request: '请求', response: '响应', error: '错误' }; return texts[type] || type; };
 
                 return {
-                    currentPage, stats, devices, templates, tasks, logs, settings,
+                    currentPage, sidebarOpen, isDarkTheme, stats, devices, templates, tasks, logs, settings,
                     password,
                     selectedDevices, selectAll, deviceFilter, deviceParams, rpcTree, rpcTreeFilter, selectedRpcNodes, filteredRpcTree, currentDevice, currentLog,
                     templateEdit, taskEdit,
@@ -2364,7 +2538,7 @@
                     requestRpcTree, requestRpcValues, requestRpcAttributes, pushRpcValues, pushSelectedRpcValues, setRpcNotification,
                     openTemplateModal, saveTemplate, deleteTemplate,
                     openTaskModal, onTaskTypeChange, createTask, viewTaskDetail,
-                    saveSettings, changePassword, getPageTitle, refreshCurrentPage, showAbout,
+                    saveSettings, changePassword, getPageTitle, refreshCurrentPage, showAbout, toggleTheme, navigate,
                     getStatusClass, getStatusText, getIspClass, getTaskTypeClass, getTaskTypeText,
                     getTaskStatusClass, getTaskStatusText, getLogTypeClass, getLogTypeText
                 };

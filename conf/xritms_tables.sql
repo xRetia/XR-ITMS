@@ -165,4 +165,4 @@ CREATE TABLE IF NOT EXISTS `admin_users` (
 
 -- 插入默认管理员账号 账号：admin 密码：admin123
 INSERT INTO `admin_users` (`username`, `password`, `realname`, `role`) VALUES
-('admin', '$2y$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi', '系统管理员', 'admin');
+('admin', '$2y$10$3UWBAYPPZ4V1iaPaShhywuBfVNEvWEfObm4EhcmnCnkzrc7DEFWAO', '系统管理员', 'admin');

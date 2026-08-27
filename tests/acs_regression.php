@@ -116,6 +116,8 @@ $dbPath = $root . '/storage/xritms/xr_itms.db';
 $database = new Database();
 $db = $database->getDb();
 assertTrue($db instanceof PDO, 'SQLite database initialization failed');
+$defaultAdmin = $db->query("SELECT password FROM admin_users WHERE username = 'admin' AND status = 1")->fetchColumn();
+assertTrue(is_string($defaultAdmin) && password_verify('admin123', $defaultAdmin), 'SQLite default admin credentials must match the documented account');
 foreach (['cpe_devices', 'cpe_parameters', 'acs_sessions', 'task_executions', 'task_queue'] as $table) {
     assertTrue((int)scalar($db, "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?", [$table]) === 1, "Required table {$table} was not created");
 }

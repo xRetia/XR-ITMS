@@ -156,6 +156,11 @@ class Database {
             last_login_ip TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )");
+        $adminCount = (int)$this->db->query("SELECT COUNT(*) FROM admin_users WHERE username = 'admin'")->fetchColumn();
+        if ($adminCount === 0) {
+            $this->db->prepare("INSERT INTO admin_users (username, password, role, status) VALUES (?, ?, 'admin', 1)")
+                ->execute(['admin', password_hash('admin123', PASSWORD_DEFAULT)]);
+        }
 
         $this->ensureSqliteColumn('task_queue', 'task_name', "TEXT NOT NULL DEFAULT ''");
         $this->ensureSqliteColumn('task_queue', 'device_ids', "TEXT NOT NULL DEFAULT '[]'");
